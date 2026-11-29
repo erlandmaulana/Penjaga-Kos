@@ -1,0 +1,3153 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Simulasi 3D Penjaga Kos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100dvh;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background: #111827;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100dvh;
+            z-index: 1;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Safe area padding for notched phones */
+        .safe-top { padding-top: max(0.5rem, env(safe-area-inset-top)); }
+        .safe-bottom { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+        #labels-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 5;
+            overflow: hidden;
+        }
+        .npc-label {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            background: rgba(17, 24, 39, 0.82);
+            backdrop-filter: blur(6px);
+            color: #f9fafb;
+            padding: 3px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 600;
+            white-space: nowrap;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            transition: opacity 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .npc-label.guest {
+            background: rgba(180, 83, 9, 0.9);
+            border-color: rgba(251, 191, 36, 0.5);
+        }
+        .npc-label.courier {
+            background: rgba(234, 88, 12, 0.92);
+            border-color: rgba(253, 186, 116, 0.6);
+        }
+        .room-tag {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            background: rgba(15, 23, 42, 0.65);
+            color: rgba(255, 255, 255, 0.9);
+            padding: 2px 7px;
+            border-radius: 6px;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            border: 1px solid rgba(255,255,255,0.12);
+            pointer-events: none;
+        }
+
+        /* Glass UI Panels */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.82);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+        }
+
+        /* WhatsApp Styling */
+        .wa-bg {
+            background-color: #0b141a;
+            background-image: radial-gradient(rgba(255,255,255,0.03) 1px, transparent 1px);
+            background-size: 16px 16px;
+        }
+        .wa-bubble-in {
+            background: #202c33;
+            color: #e9edef;
+            border-radius: 0 12px 12px 12px;
+        }
+        .wa-bubble-out {
+            background: #005c4b;
+            color: #e9edef;
+            border-radius: 12px 0 12px 12px;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 99px; }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(37, 211, 102, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 12px rgba(37, 211, 102, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(37, 211, 102, 0); }
+        }
+        .wa-pulse { animation: pulse-ring 1.8s infinite; }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(14px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-slide-up { animation: slideUp 0.25s ease-out; }
+        /* Allow text selection inside chat input */
+        input, textarea { user-select: text; -webkit-user-select: text; }
+    </style>
+</head>
+<body>
+    <!-- 3D Viewport -->
+    <div id="canvas-container"></div>
+    <div id="labels-layer"></div>
+
+    <!-- TOP HUD BAR (Adaptive: Ultra-compact on Mobile, Full on Tablet/Desktop) -->
+    <div class="fixed top-0 left-0 right-0 z-20 px-2.5 sm:px-3 safe-top flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+        <!-- Clock & Speed Control -->
+        <div class="glass-panel rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 text-white flex items-center gap-2 sm:gap-3 pointer-events-auto max-w-full">
+            <div class="flex items-center gap-2">
+                <div id="time-icon" class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center text-base sm:text-lg shrink-0">☀️</div>
+                <div>
+                    <div class="flex items-baseline gap-1.5 sm:gap-2">
+                        <span id="clock-display" class="text-base sm:text-xl font-extrabold tracking-tight tabular-nums">07:00</span>
+                        <span id="day-display" class="text-[10px] sm:text-xs font-semibold text-slate-300">Hari 1</span>
+                    </div>
+                    <div id="curfew-badge" class="text-[9px] sm:text-[10px] font-semibold text-emerald-400 truncate max-w-[140px] sm:max-w-none">
+                        ● Jam Bertamu Buka (06:00 - 21:00)
+                    </div>
+                </div>
+            </div>
+            <div class="h-7 w-px bg-white/10 hidden sm:block"></div>
+            <!-- Time Speed Controls -->
+            <div class="flex items-center gap-1">
+                <button onclick="setSpeed(1)" id="spd-1" class="spd-btn min-w-[30px] min-h-[30px] sm:min-w-0 sm:min-h-0 px-2 py-1 rounded-lg text-[11px] font-bold bg-emerald-500 text-slate-950 transition" title="1 menit per 3 detik">1x</button>
+                <button onclick="setSpeed(5)" id="spd-5" class="spd-btn min-w-[30px] min-h-[30px] sm:min-w-0 sm:min-h-0 px-2 py-1 rounded-lg text-[11px] font-bold bg-white/10 text-slate-200 hover:bg-white/20 transition" title="5x lebih cepat">5x</button>
+                <button onclick="setSpeed(20)" id="spd-20" class="spd-btn min-w-[30px] min-h-[30px] sm:min-w-0 sm:min-h-0 px-2 py-1 rounded-lg text-[11px] font-bold bg-white/10 text-slate-200 hover:bg-white/20 transition" title="20x lebih cepat">20x</button>
+                <button onclick="skipToNight()" class="min-h-[30px] sm:min-h-0 px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/50 transition" title="Lompat ke 20:55 untuk tes jam malam & tidur">🌙<span class="hidden xs:inline sm:inline"> 20:55</span></button>
+            </div>
+        </div>
+
+        <!-- Status & Quick Actions (Compact on Tablet/Desktop; Mobile uses bottom dock for drawers) -->
+        <div class="glass-panel rounded-2xl px-3 py-1.5 sm:px-3.5 sm:py-2 text-white hidden sm:flex items-center gap-3 pointer-events-auto">
+            <div class="flex items-center gap-3 text-xs">
+                <div class="flex flex-col items-center">
+                    <span class="text-[10px] text-slate-400">Penghuni</span>
+                    <span id="stat-residents" class="font-bold text-sky-300">6/6</span>
+                </div>
+                <div class="flex flex-col items-center">
+                    <span class="text-[10px] text-slate-400">Tamu</span>
+                    <span id="stat-guests" class="font-bold text-amber-300">0</span>
+                </div>
+                <div class="flex flex-col items-center">
+                    <span class="text-[10px] text-slate-400">Paket</span>
+                    <span id="stat-packages" class="font-bold text-orange-300">0</span>
+                </div>
+                <div class="flex flex-col items-center">
+                    <span class="text-[10px] text-slate-400">Skor Kos</span>
+                    <span id="stat-score" class="font-bold text-emerald-400">100</span>
+                </div>
+            </div>
+            <div class="h-7 w-px bg-white/10"></div>
+            <div class="flex items-center gap-1.5">
+                <button onclick="toggleRoomDrawer()" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold transition flex items-center gap-1">
+                    🏠 <span class="hidden md:inline">Kamar</span>
+                </button>
+                <button onclick="toggleLabels()" id="btn-labels" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 hover:bg-emerald-500/30 text-xs font-semibold transition" title="Tampilkan/Sembunyikan Label">
+                    🏷️
+                </button>
+                <button onclick="resetCamera()" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold transition" title="Reset Kamera">
+                    🎥
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CAMERA ZOOM +/- & RESET CONTROLS (Right Side - Touch Friendly) -->
+    <div class="fixed right-2.5 sm:right-4 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5 pointer-events-auto">
+        <button onclick="zoomCamera(-5)" class="glass-panel w-10 h-10 sm:w-9 sm:h-9 rounded-xl text-white font-bold text-lg flex items-center justify-center hover:bg-white/20 active:scale-95 transition" title="Perbesar (Zoom In)">+</button>
+        <button onclick="zoomCamera(5)" class="glass-panel w-10 h-10 sm:w-9 sm:h-9 rounded-xl text-white font-bold text-lg flex items-center justify-center hover:bg-white/20 active:scale-95 transition" title="Perkecil (Zoom Out)">−</button>
+        <button onclick="resetCamera()" class="glass-panel w-10 h-10 sm:w-9 sm:h-9 rounded-xl text-white text-sm flex items-center justify-center hover:bg-white/20 active:scale-95 transition" title="Reset Kamera">🎥</button>
+        <button onclick="toggleLabels()" id="btn-labels-mob" class="glass-panel sm:hidden w-10 h-10 rounded-xl text-emerald-300 text-sm flex items-center justify-center hover:bg-white/20 active:scale-95 transition" title="Label Nama">🏷️</button>
+    </div>
+
+    <!-- ROOM MONITOR DRAWER (Bottom Sheet on Mobile, Slide-over on Tablet, Left Panel on Desktop) -->
+    <div id="room-drawer" class="hidden lg:flex fixed inset-x-2.5 bottom-20 sm:inset-x-auto sm:top-20 sm:bottom-auto sm:left-3 z-30 sm:w-72 max-h-[65dvh] sm:max-h-[calc(100dvh-12rem)] glass-panel rounded-2xl text-white flex-col overflow-hidden transition-all duration-300 animate-slide-up">
+        <div class="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between">
+            <div>
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-200">Pantauan 6 Kamar Kos</span>
+                <div class="flex items-center gap-2 text-[10px] text-slate-400 sm:hidden mt-0.5">
+                    <span>Skor: <b id="stat-score-mob" class="text-emerald-400">100</b></span>
+                    <span>•</span>
+                    <span>Tamu: <b id="stat-guests-mob" class="text-amber-300">0</b></span>
+                    <span>•</span>
+                    <span>Paket: <b id="stat-packages-mob" class="text-orange-300">0</b></span>
+                </div>
+            </div>
+            <button onclick="toggleRoomDrawer()" class="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white text-sm">✕</button>
+        </div>
+        <div id="room-list" class="p-2.5 space-y-1.5 overflow-y-auto text-xs flex-1">
+            <!-- Populated dynamically -->
+        </div>
+        <div class="p-2.5 border-t border-white/10 bg-slate-900/50 space-y-1.5">
+            <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Pemicu Cepat (Opsional)</div>
+            <div class="grid grid-cols-2 gap-1.5">
+                <button onclick="spawnGuestEvent(true)" class="min-h-[38px] sm:min-h-0 px-2 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-[11px] font-semibold text-amber-200 transition">👥 Datangkan Tamu</button>
+                <button onclick="spawnCourierEvent(true)" class="min-h-[38px] sm:min-h-0 px-2 py-1.5 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/30 text-[11px] font-semibold text-orange-200 transition">📦 Kurir Paket</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST NOTIFICATIONS -->
+    <div id="toast-container" class="fixed top-16 sm:top-20 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 pointer-events-none w-full max-w-md px-3"></div>
+
+    <!-- GATE ALERT CARD (Courier / Visitor at Gate - Above Bottom Dock on Mobile, Bottom-Left on Desktop) -->
+    <div id="gate-alert-container" class="fixed bottom-20 sm:bottom-4 left-2.5 right-2.5 sm:right-auto sm:left-3 z-20 sm:w-80 space-y-2 pointer-events-auto"></div>
+
+    <!-- WHATSAPP PANEL (Bottom-Sheet on Mobile, Floating Phone on Tablet/Desktop) -->
+    <div id="wa-panel" class="hidden fixed inset-x-2.5 bottom-20 sm:inset-x-auto sm:right-4 sm:bottom-20 z-30 sm:w-[370px] h-[68dvh] sm:h-[500px] max-h-[76dvh] rounded-3xl overflow-hidden shadow-2xl border border-white/15 flex flex-col bg-[#111b21] text-white animate-slide-up">
+        <!-- WA Header -->
+        <div class="bg-[#202c33] px-4 py-3 flex items-center justify-between border-b border-white/10">
+            <div class="flex items-center gap-2.5">
+                <button id="wa-back-btn" onclick="waShowList()" class="hidden w-9 h-9 -ml-2 rounded-full hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white text-lg">←</button>
+                <div id="wa-header-avatar" class="w-9 h-9 rounded-full bg-emerald-600 flex items-center justify-center font-bold text-sm shrink-0">PK</div>
+                <div class="min-w-0">
+                    <div id="wa-header-title" class="font-bold text-sm leading-tight truncate">WA Penjaga Kos</div>
+                    <div id="wa-header-sub" class="text-[11px] text-emerald-400 truncate">6 penghuni aktif</div>
+                </div>
+            </div>
+            <button onclick="toggleWA()" class="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center text-slate-300">✕</button>
+        </div>
+
+        <!-- WA Contact List View -->
+        <div id="wa-list-view" class="flex-1 overflow-y-auto divide-y divide-white/5 bg-[#111b21]">
+            <!-- Populated dynamically -->
+        </div>
+
+        <!-- WA Chat Room View -->
+        <div id="wa-chat-view" class="hidden flex-1 flex flex-col overflow-hidden">
+            <div id="wa-messages" class="flex-1 overflow-y-auto p-3 space-y-2.5 wa-bg text-xs sm:text-xs">
+                <!-- Populated dynamically -->
+            </div>
+            <div id="wa-action-bar" class="p-2.5 bg-[#202c33] border-t border-white/10 flex flex-col gap-2">
+                <!-- Contextual action buttons appear here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- MOBILE BOTTOM FLOATING DOCK (< 640px) -->
+    <div class="sm:hidden fixed bottom-0 left-0 right-0 z-30 px-3 safe-bottom flex items-center justify-center pointer-events-none">
+        <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-2 pointer-events-auto shadow-2xl">
+            <button onclick="toggleRoomDrawer()" class="min-h-[44px] px-3.5 rounded-xl bg-white/10 active:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition">
+                🏠 <span>Kamar</span>
+            </button>
+            <button onclick="spawnCourierEvent(true)" class="min-h-[44px] px-3 rounded-xl bg-orange-500/20 border border-orange-400/30 active:bg-orange-500/30 text-orange-200 text-xs font-bold flex items-center gap-1 transition">
+                📦 <span>Kurir</span>
+            </button>
+            <button id="wa-fab-mob" onclick="toggleWA()" class="relative min-h-[44px] px-4 rounded-xl bg-[#25D366] active:bg-[#20bd5a] text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-lg transition">
+                💬 <span>Chat WA</span>
+                <span id="wa-unread-badge-mob" class="hidden -mr-1 min-w-[20px] h-[20px] px-1 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center">0</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- DESKTOP / TABLET FLOATING WA BUTTON (>= 640px) -->
+    <div class="hidden sm:flex fixed bottom-4 right-4 z-30 flex-col items-end gap-3">
+        <button id="wa-fab" onclick="toggleWA()" class="relative w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#20bd5a] text-white shadow-xl flex items-center justify-center transition transform hover:scale-105 active:scale-95">
+            <svg class="w-7 h-7 fill-current" viewBox="0 0 24 24">
+                <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.006c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86s.274.072.376-.043c.101-.116.433-.506.549-.68.116-.173.231-.145.39-.087s1.011.477 1.184.564.289.13.332.202c.045.072.045.419-.1.824zm-3.423-14.416c-6.627 0-12 5.373-12 12s5.373 12 12 12 12-5.373 12-12-5.373-12-12-12zm.029 18.88c-1.161 0-2.305-.292-3.318-.844l-3.677.964.984-3.595c-.607-1.052-.927-2.246-.926-3.468.001-3.825 3.113-6.937 6.937-6.937 1.856.001 3.598.723 4.907 2.034 1.31 1.311 2.031 3.054 2.03 4.908-.001 3.825-3.113 6.938-6.937 6.938z"/>
+            </svg>
+            <span id="wa-unread-badge" class="hidden absolute -top-1 -right-1 min-w-[22px] h-[22px] px-1 rounded-full bg-red-500 text-white text-[11px] font-extrabold flex items-center justify-center border-2 border-slate-900">0</span>
+        </button>
+    </div>
+
+    <!-- CAMERA HINT -->
+    <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none hidden lg:block">
+        <div class="glass-panel rounded-full px-3.5 py-1 text-[11px] text-slate-300/90">
+            🖱️ Drag Kiri: Putar Kamera • Scroll: Zoom • Drag Kanan: Geser
+        </div>
+    </div>
+
+    <script>
+        // =====================================================================
+        // 1. AUDIO SYNTHESIZER (Web Audio API - No external audio URLs)
+        // =====================================================================
+        const AudioSys = {
+            ctx: null,
+            init() {
+                if (!this.ctx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) this.ctx = new AC();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+            },
+            playTone(freq, duration, type = 'sine', vol = 0.08, delay = 0) {
+                try {
+                    this.init();
+                    if (!this.ctx) return;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, this.ctx.currentTime + delay);
+                    gain.gain.setValueAtTime(0.001, this.ctx.currentTime + delay);
+                    gain.gain.exponentialRampToValueAtTime(vol, this.ctx.currentTime + delay + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + delay + duration);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(this.ctx.currentTime + delay);
+                    osc.stop(this.ctx.currentTime + delay + duration + 0.02);
+                } catch (e) {}
+            },
+            waPing() {
+                this.playTone(880, 0.12, 'sine', 0.07, 0);
+                this.playTone(1174, 0.18, 'sine', 0.07, 0.09);
+            },
+            doorSound() {
+                this.playTone(180, 0.12, 'triangle', 0.04, 0);
+            },
+            bell() {
+                this.playTone(660, 0.2, 'sine', 0.08, 0);
+                this.playTone(523, 0.3, 'sine', 0.08, 0.16);
+            },
+            warn() {
+                this.playTone(280, 0.16, 'sawtooth', 0.05, 0);
+                this.playTone(220, 0.22, 'sawtooth', 0.05, 0.15);
+            }
+        };
+
+        // =====================================================================
+        // 2. GAME STATE & CONFIGURATION
+        // =====================================================================
+        const GameState = {
+            day: 1,
+            minutes: 7 * 60, // Start at 07:00
+            secondAccumulator: 0,
+            secondsPerGameMinute: 3, // 1 game minute every 3 real seconds at 1x speed
+            speed: 1,
+            score: 100,
+            showLabels: true,
+            waOpen: false,
+            activeWaChatId: null,
+            pendingGateEvents: [],
+            packagesOnTable: [],
+            nextEventTimer: 18, // seconds until first automatic event
+            curfewWarned: false
+        };
+
+        // Resident definitions (6 distinct characters & room themes)
+        const ROOM_CONFIGS = [
+            {
+                id: 1, name: "Raka Pratama", role: "Programmer • Begadang",
+                wing: "north", x: -10.0, z: -8.0, w: 7.2, d: 5.6,
+                doorPos: { x: -10.0, z: -5.2 }, doorOut: { x: -10.0, z: -4.7 }, doorIn: { x: -10.0, z: -6.1 },
+                doorRotBase: 0,
+                theme: { floor: 0x374151, wall: 0x1f2937, accent: 0x38bdf8, bed: 0x1e293b, blanket: 0x0ea5e9, led: 0x38bdf8 },
+                style: "gamer",
+                bedSpot: { x: -12.0, z: -8.8, rot: 0 },
+                deskSpot: { x: -7.8, z: -8.5, rot: Math.PI / 2 },
+                guestSpot: { x: -9.5, z: -7.5 },
+                appearance: { skin: 0xf1c27d, shirt: 0x1e293b, pants: 0x334155, hair: 0x111827, hairStyle: "spiky", glasses: true, gender: "m" },
+                schedule: { sleepHour: 2, wakeHour: 9, workStart: null, workEnd: null, hasBike: false, nightOwl: true },
+                avatarColor: "#0284c7"
+            },
+            {
+                id: 2, name: "Sinta Wulandari", role: "Karyawan • Motor Merah",
+                wing: "north", x: -2.4, z: -8.0, w: 7.2, d: 5.6,
+                doorPos: { x: -2.4, z: -5.2 }, doorOut: { x: -2.4, z: -3.7 }, doorIn: { x: -2.4, z: -6.3 },
+                doorRotBase: 0,
+                theme: { floor: 0xd6b588, wall: 0xf1f5f9, accent: 0xf43f5e, bed: 0x92400e, blanket: 0xfda4af, led: 0xfde68a },
+                style: "minimalist",
+                bedSpot: { x: -4.4, z: -8.8, rot: 0 },
+                deskSpot: { x: -0.2, z: -8.5, rot: Math.PI / 2 },
+                guestSpot: { x: -1.9, z: -7.5 },
+                appearance: { skin: 0xf3cfb6, shirt: 0xf43f5e, pants: 0x1e293b, hair: 0x291811, hairStyle: "ponytail", glasses: false, gender: "f" },
+                schedule: { sleepHour: 21, wakeHour: 6, workStart: 7.5, workEnd: 17.5, hasBike: true, bikeIndex: 0, nightOwl: false },
+                avatarColor: "#e11d48"
+            },
+            {
+                id: 3, name: "Budi Santoso", role: "Mahasiswa • Hobi Masak",
+                wing: "north", x: 5.2, z: -8.0, w: 7.2, d: 5.6,
+                doorPos: { x: 5.2, z: -5.2 }, doorOut: { x: 5.2, z: -3.7 }, doorIn: { x: 5.2, z: -6.3 },
+                doorRotBase: 0,
+                theme: { floor: 0xcba16b, wall: 0x3b82f6, accent: 0x60a5fa, bed: 0xb45309, blanket: 0x38bdf8, led: 0x93c5fd },
+                style: "blue",
+                bedSpot: { x: 3.2, z: -8.8, rot: 0 },
+                deskSpot: { x: 7.4, z: -8.5, rot: Math.PI / 2 },
+                guestSpot: { x: 5.7, z: -7.5 },
+                appearance: { skin: 0xdca57a, shirt: 0x2563eb, pants: 0x78716c, hair: 0x3f2314, hairStyle: "curly", glasses: false, gender: "m" },
+                schedule: { sleepHour: 22.5, wakeHour: 6.5, workStart: 8.5, workEnd: 15.5, hasBike: false, nightOwl: false },
+                avatarColor: "#2563eb"
+            },
+            {
+                id: 4, name: "Dina Kartika", role: "Desainer • Begadang",
+                wing: "west", x: -10.8, z: -1.6, w: 5.6, d: 5.2,
+                doorPos: { x: -8.0, z: -1.6 }, doorOut: { x: -6.5, z: -1.6 }, doorIn: { x: -9.1, z: -1.6 },
+                doorRotBase: -Math.PI / 2,
+                theme: { floor: 0xc9a97e, wall: 0xe7e5e4, accent: 0x10b981, bed: 0x57534e, blanket: 0x34d399, led: 0xa7f3d0 },
+                style: "minimalist",
+                bedSpot: { x: -11.6, z: -2.9, rot: Math.PI / 2 },
+                deskSpot: { x: -11.8, z: -0.2, rot: Math.PI },
+                guestSpot: { x: -10.0, z: -1.2 },
+                appearance: { skin: 0xf5d0b5, shirt: 0xd97706, pants: 0x292524, hair: 0x1c1917, hairStyle: "bun", glasses: true, gender: "f" },
+                schedule: { sleepHour: 1.5, wakeHour: 8.5, workStart: null, workEnd: null, hasBike: false, nightOwl: true },
+                avatarColor: "#d97706"
+            },
+            {
+                id: 5, name: "Fajar Nugroho", role: "Teknisi IT • Motor Biru",
+                wing: "west", x: -10.8, z: 3.8, w: 5.6, d: 5.2,
+                doorPos: { x: -8.0, z: 3.8 }, doorOut: { x: -6.5, z: 3.8 }, doorIn: { x: -9.1, z: 3.8 },
+                doorRotBase: -Math.PI / 2,
+                theme: { floor: 0x57534e, wall: 0x292524, accent: 0xf59e0b, bed: 0x44403c, blanket: 0xf59e0b, led: 0xfcd34d },
+                style: "gamer",
+                bedSpot: { x: -11.6, z: 2.5, rot: Math.PI / 2 },
+                deskSpot: { x: -11.8, z: 5.2, rot: Math.PI },
+                guestSpot: { x: -10.0, z: 4.2 },
+                appearance: { skin: 0xc68642, shirt: 0x15803d, pants: 0x1e293b, hair: 0x171717, hairStyle: "cap", glasses: false, gender: "m" },
+                schedule: { sleepHour: 21, wakeHour: 6, workStart: 8.0, workEnd: 18.0, hasBike: true, bikeIndex: 1, nightOwl: false },
+                avatarColor: "#15803d"
+            },
+            {
+                id: 6, name: "Lina Maharani", role: "Barista • Motor Kuning",
+                wing: "west", x: -10.8, z: 9.2, w: 5.6, d: 5.2,
+                doorPos: { x: -8.0, z: 9.2 }, doorOut: { x: -6.5, z: 9.2 }, doorIn: { x: -9.1, z: 9.2 },
+                doorRotBase: -Math.PI / 2,
+                theme: { floor: 0xdec099, wall: 0xf3e8ff, accent: 0xa855f7, bed: 0x7e22ce, blanket: 0xc084fc, led: 0xe9d5ff },
+                style: "blue",
+                bedSpot: { x: -11.6, z: 7.9, rot: Math.PI / 2 },
+                deskSpot: { x: -11.8, z: 10.6, rot: Math.PI },
+                guestSpot: { x: -10.0, z: 9.6 },
+                appearance: { skin: 0xf1c7a6, shirt: 0x9333ea, pants: 0xf5f5f4, hair: 0x3b0764, hairStyle: "hijab", glasses: false, gender: "f" },
+                schedule: { sleepHour: 21, wakeHour: 6, workStart: 9.0, workEnd: 16.5, hasBike: true, bikeIndex: 2, nightOwl: false },
+                avatarColor: "#9333ea"
+            }
+        ];
+
+        // Shared facility coordinates
+        const FACILITIES = {
+            bathroom: {
+                center: { x: 11.4, z: -8.0 },
+                doorPos: { x: 11.4, z: -5.2 },
+                doorOut: { x: 11.4, z: -3.7 },
+                doorIn: { x: 11.4, z: -6.8 },
+                useSpot: { x: 11.4, z: -8.2 },
+                occupiedBy: null
+            },
+            kitchen: {
+                center: { x: 11.6, z: 0.5 },
+                cookSpot: { x: 10.6, z: 0.5 },
+                occupiedBy: null
+            },
+            packageTable: {
+                pos: { x: 8.8, z: 10.2 },
+                standSpot: { x: 7.4, z: 10.2 }
+            },
+            gate: {
+                center: { x: 2.2, z: 12.2 },
+                inside: { x: 2.2, z: 10.6 },
+                outside: { x: 2.2, z: 13.8 },
+                streetExit: { x: 18.0, z: 14.5 },
+                streetEnter: { x: -17.0, z: 14.5 }
+            },
+            courtyardHub: { x: 1.5, z: 2.5 }
+        };
+
+        const GUEST_NAMES = ["Andi", "Nadia", "Reza", "Putri", "Dimas", "Tari", "Kevin", "Maya", "Bagas", "Caca"];
+
+        // =====================================================================
+        // 3. THREE.JS SCENE GLOBALS & MESH HELPERS
+        // =====================================================================
+        let scene, camera, renderer;
+        let sunLight, hemiLight, moonLight;
+        const doors = [];
+        const motorbikes = [];
+        const residents = [];
+        const guests = [];
+        const couriers = [];
+        const roomLights = {};
+        let stoveGlowMesh = null;
+        const steamParticles = [];
+        const zzzParticles = [];
+
+        const camState = {
+            target: new THREE.Vector3(-0.5, 0.5, 1.5),
+            theta: Math.PI * 0.24,
+            phi: Math.PI * 0.28,
+            radius: 34,
+            isDragging: false,
+            isPanning: false,
+            lastX: 0,
+            lastY: 0
+        };
+
+        function makeMesh(geo, color, opts = {}) {
+            const mat = new THREE.MeshStandardMaterial({
+                color,
+                roughness: opts.roughness !== undefined ? opts.roughness : 0.72,
+                metalness: opts.metalness !== undefined ? opts.metalness : 0.08,
+                emissive: opts.emissive !== undefined ? opts.emissive : 0x000000,
+                emissiveIntensity: opts.emissiveIntensity !== undefined ? opts.emissiveIntensity : 0
+            });
+            const m = new THREE.Mesh(geo, mat);
+            m.castShadow = opts.castShadow !== undefined ? opts.castShadow : true;
+            m.receiveShadow = opts.receiveShadow !== undefined ? opts.receiveShadow : true;
+            return m;
+        }
+
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1e293b);
+            scene.fog = new THREE.Fog(0x1e293b, 48, 105);
+
+            camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 180);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // Lighting setup
+            hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x334155, 0.65);
+            scene.add(hemiLight);
+
+            sunLight = new THREE.DirectionalLight(0xfffbeb, 1.0);
+            sunLight.position.set(16, 26, 16);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 2;
+            sunLight.shadow.camera.far = 75;
+            const d = 24;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0008;
+            scene.add(sunLight);
+
+            moonLight = new THREE.DirectionalLight(0x60a5fa, 0.12);
+            moonLight.position.set(-14, 20, -12);
+            scene.add(moonLight);
+
+            buildKosBuilding();
+            spawnResidents();
+            initWhatsAppData();
+            setupControls();
+            applyResponsiveCameraFraming(true);
+
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('orientationchange', () => {
+                setTimeout(onWindowResize, 150);
+            });
+        }
+
+        function buildKosBuilding() {
+            // Base platform & courtyard paving
+            const baseSlab = makeMesh(new THREE.BoxGeometry(30.4, 0.5, 25.2), 0x1e293b, { roughness: 0.9, castShadow: false });
+            baseSlab.position.set(-0.2, -0.25, 0.8);
+            scene.add(baseSlab);
+
+            const courtyardFloor = makeMesh(new THREE.BoxGeometry(28.4, 0.08, 23.4), 0x94a3b8, { roughness: 0.85, castShadow: false });
+            courtyardFloor.position.set(-0.2, 0.04, 0.6);
+            scene.add(courtyardFloor);
+
+            // Asphalt road outside front gate
+            const road = makeMesh(new THREE.BoxGeometry(44, 0.1, 6.2), 0x334155, { roughness: 0.95, castShadow: false });
+            road.position.set(0, -0.02, 15.6);
+            scene.add(road);
+
+            // Road dashed markings
+            for (let x = -18; x <= 18; x += 3.6) {
+                const dash = makeMesh(new THREE.BoxGeometry(1.7, 0.02, 0.18), 0xe2e8f0, { castShadow: false });
+                dash.position.set(x, 0.04, 15.6);
+                scene.add(dash);
+            }
+
+            // Build 6 partitioned rooms
+            ROOM_CONFIGS.forEach(cfg => buildRoom(cfg));
+
+            // Build shared facilities
+            buildBathroom();
+            buildKitchen();
+            buildCourtyardAndGarden();
+            buildParkingAndGate();
+        }
+
+        function buildRoom(cfg) {
+            const wallH = 2.6;
+            const wallT = 0.22;
+            const t = cfg.theme;
+
+            // Room floor
+            const floor = makeMesh(new THREE.BoxGeometry(cfg.w - 0.1, 0.1, cfg.d - 0.1), t.floor, { roughness: 0.65, castShadow: false });
+            floor.position.set(cfg.x, 0.05, cfg.z);
+            scene.add(floor);
+
+            // Back / outer walls (isometric cutaway style: tall back walls, clean partition walls)
+            if (cfg.wing === 'north') {
+                // North back wall
+                const backWall = makeMesh(new THREE.BoxGeometry(cfg.w, wallH, wallT), t.wall);
+                backWall.position.set(cfg.x, wallH / 2 + 0.08, cfg.z - cfg.d / 2);
+                scene.add(backWall);
+
+                // Warm LED cove strip along top of back wall (inspired by isometric reference)
+                const ledStrip = makeMesh(new THREE.BoxGeometry(cfg.w - 0.4, 0.07, 0.07), t.led, {
+                    emissive: t.led, emissiveIntensity: 0.85, castShadow: false
+                });
+                ledStrip.position.set(cfg.x, wallH - 0.12, cfg.z - cfg.d / 2 + 0.14);
+                scene.add(ledStrip);
+
+                // Left & Right partition walls
+                const leftW = makeMesh(new THREE.BoxGeometry(wallT, wallH, cfg.d), t.wall);
+                leftW.position.set(cfg.x - cfg.w / 2, wallH / 2 + 0.08, cfg.z);
+                scene.add(leftW);
+
+                const rightW = makeMesh(new THREE.BoxGeometry(wallT, wallH, cfg.d), t.wall);
+                rightW.position.set(cfg.x + cfg.w / 2, wallH / 2 + 0.08, cfg.z);
+                scene.add(rightW);
+
+                // Front wall (South) with doorway gap at doorPos.x
+                const segW = (cfg.w - 1.35) / 2;
+                const frontL = makeMesh(new THREE.BoxGeometry(segW, wallH * 0.78, wallT), t.wall);
+                frontL.position.set(cfg.x - cfg.w / 2 + segW / 2, (wallH * 0.78) / 2 + 0.08, cfg.z + cfg.d / 2);
+                scene.add(frontL);
+
+                const frontR = makeMesh(new THREE.BoxGeometry(segW, wallH * 0.78, wallT), t.wall);
+                frontR.position.set(cfg.x + cfg.w / 2 - segW / 2, (wallH * 0.78) / 2 + 0.08, cfg.z + cfg.d / 2);
+                scene.add(frontR);
+
+                createDoor(cfg.doorPos.x - 0.62, cfg.doorPos.z, 1.24, 1.95, 0, -1, cfg.doorPos, { roomId: cfg.id });
+            } else {
+                // West wing rooms: tall west wall, north/south partitions, east wall with doorway
+                const westW = makeMesh(new THREE.BoxGeometry(wallT, wallH, cfg.d), t.wall);
+                westW.position.set(cfg.x - cfg.w / 2, wallH / 2 + 0.08, cfg.z);
+                scene.add(westW);
+
+                const ledStrip = makeMesh(new THREE.BoxGeometry(0.07, 0.07, cfg.d - 0.4), t.led, {
+                    emissive: t.led, emissiveIntensity: 0.85, castShadow: false
+                });
+                ledStrip.position.set(cfg.x - cfg.w / 2 + 0.14, wallH - 0.12, cfg.z);
+                scene.add(ledStrip);
+
+                const northW = makeMesh(new THREE.BoxGeometry(cfg.w, wallH, wallT), t.wall);
+                northW.position.set(cfg.x, wallH / 2 + 0.08, cfg.z - cfg.d / 2);
+                scene.add(northW);
+
+                const southW = makeMesh(new THREE.BoxGeometry(cfg.w, wallH * 0.72, wallT), t.wall);
+                southW.position.set(cfg.x, (wallH * 0.72) / 2 + 0.08, cfg.z + cfg.d / 2);
+                scene.add(southW);
+
+                // East front wall with doorway gap
+                const segD = (cfg.d - 1.35) / 2;
+                const eastN = makeMesh(new THREE.BoxGeometry(wallT, wallH * 0.78, segD), t.wall);
+                eastN.position.set(cfg.x + cfg.w / 2, (wallH * 0.78) / 2 + 0.08, cfg.z - cfg.d / 2 + segD / 2);
+                scene.add(eastN);
+
+                const eastS = makeMesh(new THREE.BoxGeometry(wallT, wallH * 0.78, segD), t.wall);
+                eastS.position.set(cfg.x + cfg.w / 2, (wallH * 0.78) / 2 + 0.08, cfg.z + cfg.d / 2 - segD / 2);
+                scene.add(eastS);
+
+                createDoor(cfg.doorPos.x, cfg.doorPos.z - 0.62, 1.24, 1.95, -Math.PI / 2, 1, cfg.doorPos, { roomId: cfg.id });
+            }
+
+            // Bed + Pillow + Bolster (Guling)
+            const bedGroup = new THREE.Group();
+            bedGroup.position.set(cfg.bedSpot.x, 0.08, cfg.bedSpot.z);
+            bedGroup.rotation.y = cfg.bedSpot.rot;
+
+            const bedFrame = makeMesh(new THREE.BoxGeometry(1.5, 0.34, 2.2), t.bed);
+            bedFrame.position.y = 0.17;
+            bedGroup.add(bedFrame);
+
+            const headboard = makeMesh(new THREE.BoxGeometry(1.54, 0.85, 0.14), t.bed);
+            headboard.position.set(0, 0.45, -1.04);
+            bedGroup.add(headboard);
+
+            const mattress = makeMesh(new THREE.BoxGeometry(1.4, 0.22, 2.08), 0xf8fafc, { roughness: 0.9 });
+            mattress.position.y = 0.42;
+            bedGroup.add(mattress);
+
+            const blanket = makeMesh(new THREE.BoxGeometry(1.42, 0.1, 1.32), t.blanket, { roughness: 0.85 });
+            blanket.position.set(0, 0.52, 0.36);
+            bedGroup.add(blanket);
+
+            // Soft rounded pillow
+            const pillow = makeMesh(new THREE.BoxGeometry(0.75, 0.16, 0.42), 0xffffff, { roughness: 0.9 });
+            pillow.position.set(0, 0.58, -0.72);
+            bedGroup.add(pillow);
+
+            // Bolster (Guling) along the side of the bed
+            const bolster = makeMesh(new THREE.CylinderGeometry(0.11, 0.11, 0.85, 14), 0xe2e8f0, { roughness: 0.88 });
+            bolster.rotation.x = Math.PI / 2;
+            bolster.position.set(0.36, 0.61, 0.08);
+            bedGroup.add(bolster);
+
+            scene.add(bedGroup);
+
+            // Desk + Monitor + Chair
+            const deskGroup = new THREE.Group();
+            deskGroup.position.set(cfg.deskSpot.x, 0.08, cfg.deskSpot.z);
+            deskGroup.rotation.y = cfg.deskSpot.rot;
+
+            const deskTop = makeMesh(new THREE.BoxGeometry(1.45, 0.08, 0.72), cfg.style === 'gamer' ? 0x111827 : 0x92400e);
+            deskTop.position.y = 0.76;
+            deskGroup.add(deskTop);
+
+            [-0.64, 0.64].forEach(lx => {
+                const leg = makeMesh(new THREE.BoxGeometry(0.08, 0.76, 0.64), 0x1f2937);
+                leg.position.set(lx, 0.38, 0);
+                deskGroup.add(leg);
+            });
+
+            // Monitor
+            const monStand = makeMesh(new THREE.BoxGeometry(0.14, 0.2, 0.12), 0x334155);
+            monStand.position.set(0, 0.88, -0.14);
+            deskGroup.add(monStand);
+
+            const monitor = makeMesh(new THREE.BoxGeometry(0.72, 0.42, 0.05), 0x0f172a, {
+                emissive: t.accent, emissiveIntensity: 0.38
+            });
+            monitor.position.set(0, 1.12, -0.14);
+            deskGroup.add(monitor);
+
+            // Office/Gaming Chair
+            const chair = new THREE.Group();
+            chair.position.set(0, 0, 0.62);
+            const seat = makeMesh(new THREE.BoxGeometry(0.52, 0.08, 0.5), 0x334155);
+            seat.position.y = 0.46;
+            chair.add(seat);
+            const chairBack = makeMesh(new THREE.BoxGeometry(0.5, 0.65, 0.08), cfg.style === 'gamer' ? t.accent : 0x475569);
+            chairBack.position.set(0, 0.78, 0.22);
+            chair.add(chairBack);
+            const chairStem = makeMesh(new THREE.CylinderGeometry(0.045, 0.045, 0.45, 10), 0x1e293b);
+            chairStem.position.y = 0.23;
+            chair.add(chairStem);
+            deskGroup.add(chair);
+
+            scene.add(deskGroup);
+
+            // Warm interior point light
+            const rLight = new THREE.PointLight(t.led, 0.55, 8.5);
+            rLight.position.set(cfg.x, 2.3, cfg.z);
+            scene.add(rLight);
+            roomLights[cfg.id] = rLight;
+        }
+
+        function buildBathroom() {
+            const b = FACILITIES.bathroom;
+            const w = 4.6, d = 5.6, wallH = 2.6, wallT = 0.22;
+
+            // Tiled bathroom floor
+            const floor = makeMesh(new THREE.BoxGeometry(w - 0.1, 0.1, d - 0.1), 0xe0f2fe, { roughness: 0.35, castShadow: false });
+            floor.position.set(b.center.x, 0.05, b.center.z);
+            scene.add(floor);
+
+            // Back & side walls
+            const backW = makeMesh(new THREE.BoxGeometry(w, wallH, wallT), 0xcbd5e1);
+            backW.position.set(b.center.x, wallH / 2 + 0.08, b.center.z - d / 2);
+            scene.add(backW);
+
+            const eastW = makeMesh(new THREE.BoxGeometry(wallT, wallH, d), 0xcbd5e1);
+            eastW.position.set(b.center.x + w / 2, wallH / 2 + 0.08, b.center.z);
+            scene.add(eastW);
+
+            const westW = makeMesh(new THREE.BoxGeometry(wallT, wallH, d), 0xcbd5e1);
+            westW.position.set(b.center.x - w / 2, wallH / 2 + 0.08, b.center.z);
+            scene.add(westW);
+
+            // Front wall with doorway
+            const segW = (w - 1.3) / 2;
+            const frontL = makeMesh(new THREE.BoxGeometry(segW, wallH * 0.78, wallT), 0xcbd5e1);
+            frontL.position.set(b.center.x - w / 2 + segW / 2, (wallH * 0.78) / 2 + 0.08, b.center.z + d / 2);
+            scene.add(frontL);
+
+            const frontR = makeMesh(new THREE.BoxGeometry(segW, wallH * 0.78, wallT), 0xcbd5e1);
+            frontR.position.set(b.center.x + w / 2 - segW / 2, (wallH * 0.78) / 2 + 0.08, b.center.z + d / 2);
+            scene.add(frontR);
+
+            createDoor(b.doorPos.x - 0.58, b.doorPos.z, 1.16, 1.95, 0, -1, b.doorPos, { color: 0x0284c7, roomId: 'bathroom' });
+
+            // Toilet
+            const toiletBase = makeMesh(new THREE.CylinderGeometry(0.24, 0.2, 0.44, 14), 0xffffff);
+            toiletBase.position.set(b.center.x - 1.2, 0.3, b.center.z - 1.7);
+            scene.add(toiletBase);
+            const toiletTank = makeMesh(new THREE.BoxGeometry(0.46, 0.65, 0.24), 0xf8fafc);
+            toiletTank.position.set(b.center.x - 1.2, 0.65, b.center.z - 2.05);
+            scene.add(toiletTank);
+
+            // Sink & Mirror
+            const sink = makeMesh(new THREE.BoxGeometry(0.75, 0.22, 0.48), 0xffffff);
+            sink.position.set(b.center.x + 0.9, 0.86, b.center.z - 2.1);
+            scene.add(sink);
+            const mirror = makeMesh(new THREE.BoxGeometry(0.68, 0.8, 0.05), 0x7dd3fc, { metalness: 0.75, roughness: 0.1 });
+            mirror.position.set(b.center.x + 0.9, 1.55, b.center.z - 2.55);
+            scene.add(mirror);
+
+            // Shower head
+            const showerPipe = makeMesh(new THREE.CylinderGeometry(0.03, 0.03, 1.8, 8), 0x94a3b8, { metalness: 0.8 });
+            showerPipe.position.set(b.center.x + 1.85, 1.15, b.center.z - 0.5);
+            scene.add(showerPipe);
+            const showerHead = makeMesh(new THREE.CylinderGeometry(0.14, 0.08, 0.08, 12), 0xe2e8f0, { metalness: 0.8 });
+            showerHead.position.set(b.center.x + 1.65, 2.02, b.center.z - 0.5);
+            scene.add(showerHead);
+        }
+
+        function buildKitchen() {
+            // Kitchen tiled zone along east side
+            const kFloor = makeMesh(new THREE.BoxGeometry(3.8, 0.1, 6.2), 0xfef3c7, { roughness: 0.6, castShadow: false });
+            kFloor.position.set(11.9, 0.06, 0.6);
+            scene.add(kFloor);
+
+            // East boundary wall behind kitchen
+            const eastWall = makeMesh(new THREE.BoxGeometry(0.24, 2.5, 17.5), 0xe2e8f0);
+            eastWall.position.set(13.8, 1.33, 3.6);
+            scene.add(eastWall);
+
+            // Kitchen counter
+            const counter = makeMesh(new THREE.BoxGeometry(1.1, 0.92, 4.4), 0x475569);
+            counter.position.set(13.1, 0.54, 0.6);
+            scene.add(counter);
+
+            const counterTop = makeMesh(new THREE.BoxGeometry(1.18, 0.08, 4.48), 0xf8fafc, { roughness: 0.35 });
+            counterTop.position.set(13.1, 1.02, 0.6);
+            scene.add(counterTop);
+
+            // Gas stove & glowing burner
+            const stoveBase = makeMesh(new THREE.BoxGeometry(0.65, 0.08, 0.95), 0x1e293b);
+            stoveBase.position.set(13.1, 1.09, 0.6);
+            scene.add(stoveBase);
+
+            stoveGlowMesh = makeMesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 16), 0xf97316, {
+                emissive: 0xef4444, emissiveIntensity: 0
+            });
+            stoveGlowMesh.position.set(13.1, 1.14, 0.6);
+            scene.add(stoveGlowMesh);
+
+            // Cooking pot
+            const pot = makeMesh(new THREE.CylinderGeometry(0.18, 0.16, 0.22, 16), 0x94a3b8, { metalness: 0.7, roughness: 0.25 });
+            pot.position.set(13.1, 1.26, 0.6);
+            scene.add(pot);
+
+            // Refrigerator
+            const fridge = makeMesh(new THREE.BoxGeometry(0.95, 1.95, 0.95), 0xe2e8f0, { roughness: 0.3, metalness: 0.2 });
+            fridge.position.set(13.1, 1.06, -2.2);
+            scene.add(fridge);
+
+            // Small dining table south of kitchen approach (clear of corridor)
+            const dTable = makeMesh(new THREE.BoxGeometry(1.6, 0.08, 1.1), 0xb45309);
+            dTable.position.set(11.6, 0.78, 3.3);
+            scene.add(dTable);
+            [-0.65, 0.65].forEach(tx => {
+                [-0.4, 0.4].forEach(tz => {
+                    const leg = makeMesh(new THREE.CylinderGeometry(0.04, 0.04, 0.76, 8), 0x78350f);
+                    leg.position.set(11.6 + tx, 0.38, 3.3 + tz);
+                    scene.add(leg);
+                });
+            });
+        }
+
+        function buildCourtyardAndGarden() {
+            // Cozy central garden patch (positioned cleanly between West wing & center lane)
+            const grass = makeMesh(new THREE.BoxGeometry(4.2, 0.16, 4.4), 0x16a34a, { roughness: 0.95, castShadow: false });
+            grass.position.set(-2.3, 0.12, 4.6);
+            scene.add(grass);
+
+            const border = makeMesh(new THREE.BoxGeometry(4.45, 0.22, 4.65), 0x64748b, { roughness: 0.8 });
+            border.position.set(-2.3, 0.09, 4.6);
+            scene.add(border);
+
+            // Stylized ornamental tree (non-blocky layered spheres)
+            const trunk = makeMesh(new THREE.CylinderGeometry(0.14, 0.22, 1.5, 10), 0x78350f);
+            trunk.position.set(-3.1, 0.9, 4.2);
+            scene.add(trunk);
+
+            [[0, 1.9, 0, 0.78], [0.42, 1.65, 0.25, 0.56], [-0.38, 1.7, -0.2, 0.58]].forEach(([ox, oy, oz, rad]) => {
+                const leaf = makeMesh(new THREE.SphereGeometry(rad, 14, 12), 0x22c55e, { roughness: 0.85 });
+                leaf.position.set(-3.1 + ox, oy, 4.2 + oz);
+                scene.add(leaf);
+            });
+
+            // Garden wooden bench
+            const benchSeat = makeMesh(new THREE.BoxGeometry(1.5, 0.09, 0.48), 0x92400e);
+            benchSeat.position.set(-1.3, 0.52, 5.5);
+            scene.add(benchSeat);
+            const benchBack = makeMesh(new THREE.BoxGeometry(1.5, 0.4, 0.08), 0x78350f);
+            benchBack.position.set(-1.3, 0.74, 5.26);
+            scene.add(benchBack);
+        }
+
+        function buildParkingAndGate() {
+            // Motorbike parking area pad
+            const parkPad = makeMesh(new THREE.BoxGeometry(5.2, 0.06, 3.6), 0x64748b, { roughness: 0.85, castShadow: false });
+            parkPad.position.set(5.4, 0.07, 6.2);
+            scene.add(parkPad);
+
+            // 3 Resident motorbikes (Red for Sinta, Blue for Fajar, Yellow for Lina)
+            const bikeSpecs = [
+                { color: 0xef4444, x: 3.9, z: 6.2 },
+                { color: 0x3b82f6, x: 5.4, z: 6.2 },
+                { color: 0xeab308, x: 6.9, z: 6.2 }
+            ];
+            bikeSpecs.forEach(spec => {
+                const bike = createMotorbike(spec.color, spec.x, spec.z);
+                motorbikes.push(bike);
+            });
+
+            // Front Package Table (Meja Paket Depan)
+            const pt = FACILITIES.packageTable.pos;
+            const pTable = makeMesh(new THREE.BoxGeometry(2.2, 0.1, 1.0), 0xb45309);
+            pTable.position.set(pt.x, 0.85, pt.z);
+            scene.add(pTable);
+            [-0.95, 0.95].forEach(lx => {
+                [-0.38, 0.38].forEach(lz => {
+                    const leg = makeMesh(new THREE.CylinderGeometry(0.045, 0.045, 0.82, 8), 0x451a03);
+                    leg.position.set(pt.x + lx, 0.42, pt.z + lz);
+                    scene.add(leg);
+                });
+            });
+
+            // Front Boundary Fence & Pillars (South wall at z = 12.2)
+            const fenceL = makeMesh(new THREE.BoxGeometry(7.9, 1.55, 0.24), 0x475569);
+            fenceL.position.set(-4.05, 0.85, 12.2);
+            scene.add(fenceL);
+
+            const fenceR = makeMesh(new THREE.BoxGeometry(9.6, 1.55, 0.24), 0x475569);
+            fenceR.position.set(9.1, 0.85, 12.2);
+            scene.add(fenceR);
+
+            // Gate pillars + warm gate lamps
+            [0.0, 4.4].forEach(px => {
+                const pillar = makeMesh(new THREE.BoxGeometry(0.45, 2.25, 0.45), 0x334155);
+                pillar.position.set(px, 1.2, 12.2);
+                scene.add(pillar);
+
+                const lamp = makeMesh(new THREE.SphereGeometry(0.18, 12, 12), 0xfef08a, {
+                    emissive: 0xfde047, emissiveIntensity: 0.9
+                });
+                lamp.position.set(px, 2.45, 12.2);
+                scene.add(lamp);
+            });
+
+            // Double-leaf animated front gate centered at x = 2.2, z = 12.2
+            createDoor(0.22, 12.2, 1.96, 1.65, 0, 1, FACILITIES.gate.center, { color: 0x1e293b, isGate: true });
+            createDoor(4.18, 12.2, 1.96, 1.65, Math.PI, -1, FACILITIES.gate.center, { color: 0x1e293b, isGate: true });
+        }
+
+        function createDoor(hingeX, hingeZ, width, height, baseRot, openDir, center, opts = {}) {
+            const pivot = new THREE.Group();
+            pivot.position.set(hingeX, 0.08, hingeZ);
+            pivot.rotation.y = baseRot;
+
+            const doorColor = opts.color !== undefined ? opts.color : 0x78350f;
+            const thickness = opts.isGate ? 0.08 : 0.09;
+            const panel = makeMesh(new THREE.BoxGeometry(width, height, thickness), doorColor, {
+                roughness: opts.isGate ? 0.45 : 0.65,
+                metalness: opts.isGate ? 0.45 : 0.1
+            });
+            panel.position.set(width / 2, height / 2, 0);
+            pivot.add(panel);
+
+            if (opts.isGate) {
+                // Decorative metallic vertical bars on the front gate
+                const barCount = 5;
+                for (let i = 1; i < barCount; i++) {
+                    const bar = makeMesh(new THREE.BoxGeometry(0.05, height - 0.25, 0.11), 0x475569, { metalness: 0.6 });
+                    bar.position.set((width / barCount) * i, height / 2, 0);
+                    pivot.add(bar);
+                }
+            } else {
+                // Door handle/knob on both sides
+                const knob = makeMesh(new THREE.SphereGeometry(0.055, 8, 8), 0xfbbf24, { metalness: 0.7, roughness: 0.25 });
+                knob.position.set(width - 0.18, height * 0.48, 0.07);
+                pivot.add(knob);
+            }
+
+            scene.add(pivot);
+            doors.push({
+                pivot,
+                baseRot,
+                openDir,
+                center,
+                isGate: !!opts.isGate,
+                roomId: opts.roomId !== undefined ? opts.roomId : null,
+                isOpen: false,
+                currentOffset: 0,
+                targetOffset: 0
+            });
+        }
+
+        // =====================================================================
+        // 5. MOTORBIKE & COURIER MOTORBIKE MODELS (WITH PACKAGE SACK)
+        // =====================================================================
+        function createMotorbike(bodyColor, x, z) {
+            const g = new THREE.Group();
+            g.position.set(x, 0.06, z);
+            g.rotation.y = Math.PI;
+
+            // Wheels
+            const wheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.14, 16);
+            wheelGeo.rotateZ(Math.PI / 2);
+            const wFront = makeMesh(wheelGeo, 0x111827, { roughness: 0.9 });
+            wFront.position.set(0, 0.28, 0.62);
+            g.add(wFront);
+
+            const wBack = makeMesh(wheelGeo, 0x111827, { roughness: 0.9 });
+            wBack.position.set(0, 0.28, -0.58);
+            g.add(wBack);
+
+            // Scooter body & seat
+            const chassis = makeMesh(new THREE.BoxGeometry(0.42, 0.34, 1.28), bodyColor, { roughness: 0.4, metalness: 0.3 });
+            chassis.position.set(0, 0.52, -0.05);
+            g.add(chassis);
+
+            const seat = makeMesh(new THREE.BoxGeometry(0.38, 0.14, 0.72), 0x1e293b, { roughness: 0.85 });
+            seat.position.set(0, 0.75, -0.2);
+            g.add(seat);
+
+            // Front shield & handlebars
+            const shield = makeMesh(new THREE.BoxGeometry(0.44, 0.68, 0.18), bodyColor, { roughness: 0.4 });
+            shield.position.set(0, 0.76, 0.56);
+            shield.rotation.x = -0.18;
+            g.add(shield);
+
+            const bar = makeMesh(new THREE.CylinderGeometry(0.03, 0.03, 0.72, 10), 0x94a3b8, { metalness: 0.7 });
+            bar.rotation.z = Math.PI / 2;
+            bar.position.set(0, 1.06, 0.52);
+            g.add(bar);
+
+            const headlight = makeMesh(new THREE.SphereGeometry(0.1, 10, 10), 0xfef08a, {
+                emissive: 0xfde047, emissiveIntensity: 0.2
+            });
+            headlight.position.set(0, 0.96, 0.66);
+            g.add(headlight);
+
+            scene.add(g);
+            return {
+                mesh: g,
+                parkPos: new THREE.Vector3(x, 0.08, z),
+                headlight,
+                rider: null
+            };
+        }
+
+        function createCourierMotorbike(x, z) {
+            const bike = createMotorbike(0xf97316, x, z);
+            bike.headlight.material.emissiveIntensity = 1.0;
+
+            // Side saddlebags (tas obrok kurir)
+            [-0.36, 0.36].forEach(sx => {
+                const bag = makeMesh(new THREE.BoxGeometry(0.24, 0.42, 0.68), 0x1e3a8a, { roughness: 0.85 });
+                bag.position.set(sx, 0.56, -0.45);
+                bike.mesh.add(bag);
+            });
+
+            // Big bulging package sack (karung paket) tied on the back
+            const sack = makeMesh(new THREE.SphereGeometry(0.38, 14, 12), 0xf5f5f4, { roughness: 0.9 });
+            sack.scale.set(1.15, 0.95, 1.35);
+            sack.position.set(0, 0.96, -0.58);
+            bike.mesh.add(sack);
+
+            // Tie strap around sack
+            const strap = makeMesh(new THREE.TorusGeometry(0.36, 0.028, 8, 18), 0xd97706);
+            strap.rotation.y = Math.PI / 2;
+            strap.position.set(0, 0.96, -0.58);
+            bike.mesh.add(strap);
+
+            // Extra small parcel box peeking out
+            const parcel = makeMesh(new THREE.BoxGeometry(0.26, 0.22, 0.26), 0xd97706);
+            parcel.position.set(0.18, 1.24, -0.46);
+            parcel.rotation.y = 0.3;
+            bike.mesh.add(parcel);
+
+            return bike;
+        }
+
+        // =====================================================================
+        // 6. SMOOTH, NON-BLOCKY 3D CHARACTER GENERATOR
+        // =====================================================================
+        function createSmoothCharacter(app) {
+            const root = new THREE.Group();
+            const bodyPivot = new THREE.Group();
+            root.add(bodyPivot);
+
+            // Legs (rounded cylinders + shoes)
+            function makeLeg(xOff) {
+                const legGroup = new THREE.Group();
+                legGroup.position.set(xOff, 0.68, 0);
+
+                const thigh = makeMesh(new THREE.CylinderGeometry(0.1, 0.085, 0.62, 12), app.pants, { roughness: 0.8 });
+                thigh.position.y = -0.31;
+                legGroup.add(thigh);
+
+                const shoe = makeMesh(new THREE.SphereGeometry(0.1, 10, 10), 0x1e293b, { roughness: 0.6 });
+                shoe.scale.set(0.95, 0.65, 1.45);
+                shoe.position.set(0, -0.62, 0.04);
+                legGroup.add(shoe);
+
+                return legGroup;
+            }
+
+            const leftLeg = makeLeg(-0.13);
+            const rightLeg = makeLeg(0.13);
+            bodyPivot.add(leftLeg, rightLeg);
+
+            // Torso (smooth tapered cylinder + rounded shoulders/hips)
+            const torso = makeMesh(new THREE.CylinderGeometry(0.22, 0.19, 0.62, 16), app.shirt, { roughness: 0.75 });
+            torso.position.y = 0.98;
+            bodyPivot.add(torso);
+
+            const chestCap = makeMesh(new THREE.SphereGeometry(0.22, 14, 12), app.shirt, { roughness: 0.75 });
+            chestCap.scale.set(1, 0.55, 0.88);
+            chestCap.position.y = 1.26;
+            bodyPivot.add(chestCap);
+
+            const hipCap = makeMesh(new THREE.SphereGeometry(0.195, 14, 12), app.pants, { roughness: 0.8 });
+            hipCap.scale.set(1, 0.6, 0.9);
+            hipCap.position.y = 0.68;
+            bodyPivot.add(hipCap);
+
+            // Arms
+            function makeArm(xOff) {
+                const armGroup = new THREE.Group();
+                armGroup.position.set(xOff, 1.24, 0);
+
+                const shoulder = makeMesh(new THREE.SphereGeometry(0.085, 10, 10), app.shirt);
+                armGroup.add(shoulder);
+
+                const sleeve = makeMesh(new THREE.CylinderGeometry(0.075, 0.068, 0.24, 10), app.shirt);
+                sleeve.position.y = -0.12;
+                armGroup.add(sleeve);
+
+                const forearm = makeMesh(new THREE.CylinderGeometry(0.062, 0.055, 0.28, 10), app.skin);
+                forearm.position.y = -0.36;
+                armGroup.add(forearm);
+
+                const hand = makeMesh(new THREE.SphereGeometry(0.062, 10, 10), app.skin);
+                hand.position.y = -0.52;
+                armGroup.add(hand);
+
+                return armGroup;
+            }
+
+            const leftArm = makeArm(-0.27);
+            const rightArm = makeArm(0.27);
+            bodyPivot.add(leftArm, rightArm);
+
+            // Neck & Smooth Head
+            const neck = makeMesh(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 10), app.skin);
+            neck.position.y = 1.36;
+            bodyPivot.add(neck);
+
+            const headGroup = new THREE.Group();
+            headGroup.position.y = 1.56;
+            bodyPivot.add(headGroup);
+
+            const head = makeMesh(new THREE.SphereGeometry(0.21, 18, 16), app.skin, { roughness: 0.72 });
+            headGroup.add(head);
+
+            // Eyes
+            [-0.075, 0.075].forEach(ex => {
+                const eye = makeMesh(new THREE.SphereGeometry(0.025, 8, 8), 0x111827, { roughness: 0.2 });
+                eye.position.set(ex, 0.02, 0.19);
+                headGroup.add(eye);
+            });
+
+            // Glasses (optional)
+            if (app.glasses) {
+                [-0.075, 0.075].forEach(gx => {
+                    const rim = makeMesh(new THREE.TorusGeometry(0.045, 0.009, 6, 14), 0x1e293b);
+                    rim.position.set(gx, 0.02, 0.205);
+                    headGroup.add(rim);
+                });
+            }
+
+            // Hair styles / Accessories
+            const style = app.hairStyle || 'short';
+            if (style === 'helmet') {
+                const helmet = makeMesh(new THREE.SphereGeometry(0.24, 16, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), 0xf97316, { roughness: 0.3, metalness: 0.2 });
+                helmet.position.y = 0.02;
+                headGroup.add(helmet);
+                const visor = makeMesh(new THREE.BoxGeometry(0.32, 0.09, 0.12), 0x0f172a, { roughness: 0.15, metalness: 0.6 });
+                visor.position.set(0, 0.04, 0.18);
+                headGroup.add(visor);
+            } else if (style === 'hijab') {
+                const hijabCap = makeMesh(new THREE.SphereGeometry(0.23, 16, 14), app.hair, { roughness: 0.85 });
+                hijabCap.position.set(0, 0.01, -0.02);
+                headGroup.add(hijabCap);
+                const drape = makeMesh(new THREE.CylinderGeometry(0.21, 0.26, 0.28, 14), app.hair, { roughness: 0.85 });
+                drape.position.set(0, -0.18, -0.01);
+                headGroup.add(drape);
+            } else {
+                const hairCap = makeMesh(new THREE.SphereGeometry(0.222, 16, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), app.hair, { roughness: 0.85 });
+                hairCap.position.y = 0.02;
+                headGroup.add(hairCap);
+
+                if (style === 'ponytail') {
+                    const tail = makeMesh(new THREE.SphereGeometry(0.11, 10, 10), app.hair);
+                    tail.scale.set(0.8, 1.5, 0.8);
+                    tail.position.set(0, -0.04, -0.22);
+                    headGroup.add(tail);
+                } else if (style === 'bun') {
+                    const bun = makeMesh(new THREE.SphereGeometry(0.095, 10, 10), app.hair);
+                    bun.position.set(0, 0.2, -0.14);
+                    headGroup.add(bun);
+                } else if (style === 'spiky') {
+                    for (let i = -1; i <= 1; i++) {
+                        const spike = makeMesh(new THREE.ConeGeometry(0.06, 0.14, 8), app.hair);
+                        spike.position.set(i * 0.08, 0.23, 0.04);
+                        headGroup.add(spike);
+                    }
+                } else if (style === 'curly') {
+                    for (let i = 0; i < 6; i++) {
+                        const ang = (i / 6) * Math.PI * 2;
+                        const puff = makeMesh(new THREE.SphereGeometry(0.085, 8, 8), app.hair);
+                        puff.position.set(Math.cos(ang) * 0.14, 0.16, Math.sin(ang) * 0.14);
+                        headGroup.add(puff);
+                    }
+                } else if (style === 'cap') {
+                    const capTop = makeMesh(new THREE.SphereGeometry(0.228, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.48), 0x15803d);
+                    capTop.position.y = 0.05;
+                    headGroup.add(capTop);
+                    const brim = makeMesh(new THREE.BoxGeometry(0.28, 0.035, 0.18), 0x15803d);
+                    brim.position.set(0, 0.08, 0.2);
+                    headGroup.add(brim);
+                }
+            }
+
+            // Package box carried in front of chest (hidden by default)
+            const carriedBox = makeMesh(new THREE.BoxGeometry(0.38, 0.3, 0.34), 0xd97706);
+            carriedBox.position.set(0, 0.96, 0.34);
+            carriedBox.visible = false;
+            bodyPivot.add(carriedBox);
+
+            return { root, bodyPivot, leftLeg, rightLeg, leftArm, rightArm, carriedBox };
+        }
+
+        // =====================================================================
+        // 7. NPC CLASS & COLLISION-FREE CORRIDOR PATHFINDING (DIJKSTRA)
+        // =====================================================================
+        // Safe courtyard corridor graph (strictly avoids rooms, garden, bench, bikes, kitchen table, & walls)
+        const CORRIDOR_NODES = [
+            { id: 'R1_OUT',       x: -10.0, z: -4.7, links: ['R1_CORNER'] },                      // Hallway outside Room 1 (clear of Room 4)
+            { id: 'R1_CORNER',    x: -6.5,  z: -4.7, links: ['R1_OUT', 'NW'] },                   // Corner east of Room 4
+            { id: 'NW',           x: -6.5,  z: -3.6, links: ['R1_CORNER', 'R2_OUT', 'W4'] },      // North-West junction
+            { id: 'R2_OUT',       x: -2.4,  z: -3.6, links: ['NW', 'N_MID'] },                    // Outside Room 2
+            { id: 'N_MID',        x: 1.9,   z: -3.6, links: ['R2_OUT', 'R3_OUT', 'C_MID'] },      // North-Center junction
+            { id: 'R3_OUT',       x: 5.2,   z: -3.6, links: ['N_MID', 'BATH_OUT', 'E_NORTH'] },   // Outside Room 3
+            { id: 'BATH_OUT',     x: 11.4,  z: -3.6, links: ['R3_OUT'] },                         // Outside Bathroom
+            { id: 'W4',           x: -6.5,  z: -1.6, links: ['NW', 'W5', 'C_NORTH'] },            // Outside Room 4
+            { id: 'W5',           x: -6.5,  z: 3.8,  links: ['W4', 'W6'] },                       // Outside Room 5
+            { id: 'W6',           x: -6.5,  z: 9.2,  links: ['W5', 'SW'] },                       // Outside Room 6
+            { id: 'SW',           x: -4.5,  z: 9.5,  links: ['W6', 'S_GATE'] },                   // South-West turn
+            { id: 'C_NORTH',      x: -2.0,  z: 0.5,  links: ['W4', 'C_MID'] },                    // Open path north of garden
+            { id: 'C_MID',        x: 1.9,   z: 0.5,  links: ['N_MID', 'C_NORTH', 'E_NORTH', 'C_LANE'] }, // Center aisle
+            { id: 'E_NORTH',      x: 8.8,   z: 0.5,  links: ['R3_OUT', 'C_MID', 'KITCH_IN', 'E_SOUTH'] }, // East-North junction
+            { id: 'KITCH_IN',     x: 10.6,  z: 0.5,  links: ['E_NORTH'] },                        // Kitchen approach (north of dining table)
+            { id: 'C_LANE',       x: 1.9,   z: 5.8,  links: ['C_MID', 'S_GATE'] },                // Vertical aisle between garden & parking
+            { id: 'E_SOUTH',      x: 8.8,   z: 8.6,  links: ['E_NORTH', 'PKG_APPROACH'] },        // Vertical aisle east of parking
+            { id: 'S_GATE',       x: 2.2,   z: 9.6,  links: ['SW', 'C_LANE', 'PKG_APPROACH'] },   // Gate inside plaza
+            { id: 'PKG_APPROACH', x: 7.2,   z: 9.2,  links: ['S_GATE', 'E_SOUTH'] }               // Package table approach
+        ];
+
+        const CORRIDOR_MAP = {};
+        CORRIDOR_NODES.forEach(n => { CORRIDOR_MAP[n.id] = n; });
+
+        function findNearestCorridorNode(x, z) {
+            // Special guard for Room 1 hallway so it never snaps across Room 4's wall
+            if (x < -7.5 && z < -4.2 && z > -5.5) return CORRIDOR_MAP['R1_OUT'];
+            let best = CORRIDOR_NODES[0], bestDist = Infinity;
+            for (const n of CORRIDOR_NODES) {
+                // Prevent snapping to R1_OUT from inside/near West wing rooms
+                if (n.id === 'R1_OUT' && z > -4.2) continue;
+                const d = Math.hypot(x - n.x, z - n.z);
+                if (d < bestDist) { bestDist = d; best = n; }
+            }
+            return best;
+        }
+
+        function getCorridorRoute(startX, startZ, endX, endZ) {
+            const startNode = findNearestCorridorNode(startX, startZ);
+            const endNode = findNearestCorridorNode(endX, endZ);
+            if (startNode.id === endNode.id) {
+                return [new THREE.Vector3(startNode.x, 0.08, startNode.z)];
+            }
+
+            // Weighted Dijkstra for guaranteed shortest, non-looping path
+            const dist = {};
+            const prev = {};
+            const unvisited = new Set();
+            CORRIDOR_NODES.forEach(n => {
+                dist[n.id] = Infinity;
+                prev[n.id] = null;
+                unvisited.add(n.id);
+            });
+            dist[startNode.id] = 0;
+
+            while (unvisited.size > 0) {
+                let currId = null, bestD = Infinity;
+                for (const id of unvisited) {
+                    if (dist[id] < bestD) { bestD = dist[id]; currId = id; }
+                }
+                if (!currId || currId === endNode.id) break;
+                unvisited.delete(currId);
+
+                const curr = CORRIDOR_MAP[currId];
+                for (const nextId of curr.links) {
+                    if (!unvisited.has(nextId)) continue;
+                    const next = CORRIDOR_MAP[nextId];
+                    const alt = dist[currId] + Math.hypot(curr.x - next.x, curr.z - next.z);
+                    if (alt < dist[nextId]) {
+                        dist[nextId] = alt;
+                        prev[nextId] = currId;
+                    }
+                }
+            }
+
+            const pathIds = [];
+            let trace = endNode.id;
+            while (trace) {
+                pathIds.unshift(trace);
+                trace = prev[trace];
+            }
+
+            const route = pathIds.map(id => new THREE.Vector3(CORRIDOR_MAP[id].x, 0.08, CORRIDOR_MAP[id].z));
+
+            // Prune redundant first node if already very close or moving past it
+            if (route.length > 1 && Math.hypot(startX - route[0].x, startZ - route[0].z) < 0.9) {
+                route.shift();
+            }
+            // Prune redundant last node if already very close to destination entry
+            if (route.length > 1 && Math.hypot(endX - route[route.length - 1].x, endZ - route[route.length - 1].z) < 0.9) {
+                route.pop();
+            }
+            return route;
+        }
+
+        class NPC {
+            constructor(opts) {
+                this.id = opts.id;
+                this.name = opts.name;
+                this.type = opts.type; // 'resident' | 'guest' | 'courier'
+                this.roomId = opts.roomId || null;
+                this.roomCfg = opts.roomCfg || null;
+                this.schedule = opts.schedule || {};
+                this.rig = createSmoothCharacter(opts.appearance);
+                this.mesh = this.rig.root;
+                this.mesh.position.set(opts.startX, 0.08, opts.startZ);
+                scene.add(this.mesh);
+
+                this.waypoints = [];
+                this.speed = opts.speed || 3.7;
+                this.pose = 'stand'; // 'stand' | 'walk' | 'sit' | 'sleep' | 'cook' | 'ride'
+                this.sleepStyle = (opts.id % 2 === 0) ? 'bolster' : 'back';
+                this.activity = 'Santai di kamar';
+                this.activityIcon = '🏠';
+                this.state = 'idle_room';
+                this.stateTimer = 3 + Math.random() * 6;
+                this.animTime = Math.random() * 10;
+                this.targetRotY = 0;
+                this.carryingPackage = false;
+                this.bike = null;
+                this.passingGate = false;
+                this.targetDoorRoomId = null;
+                this.isAway = false;
+                this.activeGuest = null;
+                this.hostResident = opts.hostResident || null;
+                this.onArrival = null;
+
+                // Floating HTML label
+                this.labelEl = document.createElement('div');
+                this.labelEl.className = 'npc-label' + (this.type === 'guest' ? ' guest' : this.type === 'courier' ? ' courier' : '');
+                document.getElementById('labels-layer').appendChild(this.labelEl);
+                this.updateLabelText();
+            }
+
+            updateLabelText() {
+                const prefix = this.type === 'resident' ? `K${this.roomId} ` : (this.type === 'guest' ? 'Tamu ' : '');
+                this.labelEl.innerHTML = `<span>${this.activityIcon}</span><span>${prefix}${this.name.split(' ')[0]}</span>`;
+            }
+
+            setActivity(text, icon) {
+                this.activity = text;
+                if (icon) this.activityIcon = icon;
+                this.updateLabelText();
+            }
+
+            setCarryPackage(flag) {
+                this.carryingPackage = flag;
+                this.rig.carriedBox.visible = flag;
+            }
+
+            // Collision-free routing using doorways and safe courtyard corridors
+            navigateTo(targetVec, onArrival, viaDoorIn = null, viaDoorOut = null, targetRoomId = null) {
+                const pts = [];
+                const cur = this.mesh.position;
+                let entryX = cur.x, entryZ = cur.z;
+
+                const inOwnRoom = this.roomCfg && this.isInsideRoom(this.roomCfg, cur);
+                const destInOwnRoom = this.roomCfg && this.isInsideRoom(this.roomCfg, targetVec);
+                const inBath = this.isInsideBathroom(cur);
+                const destInBath = this.isInsideBathroom(targetVec);
+
+                // Track which room door this NPC is legitimately allowed to open
+                this.targetDoorRoomId = targetRoomId || (destInBath ? 'bathroom' : (destInOwnRoom ? this.roomId : null));
+
+                // Stay inside same room without going through corridors
+                if (inOwnRoom && destInOwnRoom) {
+                    pts.push(new THREE.Vector3(targetVec.x, 0.08, targetVec.z));
+                    this.waypoints = pts;
+                    this.onArrival = onArrival || null;
+                    this.pose = this.bike ? 'ride' : 'walk';
+                    return;
+                }
+
+                // Exit current room strictly through doorway
+                if (inOwnRoom && !destInOwnRoom) {
+                    this.targetDoorRoomId = this.roomId;
+                    pts.push(new THREE.Vector3(this.roomCfg.doorIn.x, 0.08, this.roomCfg.doorIn.z));
+                    pts.push(new THREE.Vector3(this.roomCfg.doorOut.x, 0.08, this.roomCfg.doorOut.z));
+                    entryX = this.roomCfg.doorOut.x;
+                    entryZ = this.roomCfg.doorOut.z;
+                }
+                // Exit bathroom strictly through bathroom doorway
+                if (inBath && !destInBath) {
+                    this.targetDoorRoomId = 'bathroom';
+                    pts.push(new THREE.Vector3(FACILITIES.bathroom.doorIn.x, 0.08, FACILITIES.bathroom.doorIn.z));
+                    pts.push(new THREE.Vector3(FACILITIES.bathroom.doorOut.x, 0.08, FACILITIES.bathroom.doorOut.z));
+                    entryX = FACILITIES.bathroom.doorOut.x;
+                    entryZ = FACILITIES.bathroom.doorOut.z;
+                }
+
+                // Route through safe courtyard corridors if moving inside courtyard area
+                const exitTargetX = viaDoorOut ? viaDoorOut.x : targetVec.x;
+                const exitTargetZ = viaDoorOut ? viaDoorOut.z : targetVec.z;
+                if (entryZ < 11.8 && exitTargetZ < 11.8) {
+                    const corridorPts = getCorridorRoute(entryX, entryZ, exitTargetX, exitTargetZ);
+                    corridorPts.forEach(p => pts.push(p));
+                }
+
+                if (viaDoorOut) pts.push(new THREE.Vector3(viaDoorOut.x, 0.08, viaDoorOut.z));
+                if (viaDoorIn) pts.push(new THREE.Vector3(viaDoorIn.x, 0.08, viaDoorIn.z));
+                pts.push(new THREE.Vector3(targetVec.x, 0.08, targetVec.z));
+
+                this.waypoints = pts;
+                this.onArrival = onArrival || null;
+                this.pose = this.bike ? 'ride' : 'walk';
+            }
+
+            isInsideRoom(cfg, pos) {
+                return Math.abs(pos.x - cfg.x) < cfg.w / 2 && Math.abs(pos.z - cfg.z) < cfg.d / 2;
+            }
+
+            isInsideBathroom(pos) {
+                return Math.abs(pos.x - FACILITIES.bathroom.center.x) < 2.3 && Math.abs(pos.z - FACILITIES.bathroom.center.z) < 2.8;
+            }
+
+            update(dt) {
+                if (this.isAway) {
+                    this.mesh.visible = false;
+                    this.labelEl.style.opacity = '0';
+                    return;
+                }
+                this.mesh.visible = true;
+
+                this.animTime += dt;
+
+                // Movement along waypoints
+                if (this.waypoints.length > 0) {
+                    // Always guarantee walk/ride animation while moving along waypoints
+                    if (!this.bike && this.pose !== 'walk') {
+                        this.pose = 'walk';
+                    } else if (this.bike && this.pose !== 'ride') {
+                        this.pose = 'ride';
+                    }
+
+                    const target = this.waypoints[0];
+                    let dx = target.x - this.mesh.position.x;
+                    let dz = target.z - this.mesh.position.z;
+                    const dist = Math.hypot(dx, dz);
+                    const moveSpeed = (this.bike ? 7.2 : this.speed) * Math.min(GameState.speed, 4);
+
+                    if (dist < 0.18) {
+                        this.mesh.position.x = target.x;
+                        this.mesh.position.z = target.z;
+                        this.waypoints.shift();
+                        if (this.waypoints.length === 0 && this.onArrival) {
+                            const cb = this.onArrival;
+                            this.onArrival = null;
+                            cb();
+                        }
+                    } else {
+                        let vx = dx / dist;
+                        let vz = dz / dist;
+
+                        // Gentle NPC-to-NPC separation in open corridors to prevent overlapping
+                        if (!this.bike && dist > 0.6) {
+                            const allOthers = [...residents, ...guests, ...couriers];
+                            let sepX = 0, sepZ = 0;
+                            for (let i = 0; i < allOthers.length; i++) {
+                                const o = allOthers[i];
+                                if (o === this || o.isAway) continue;
+                                const ox = this.mesh.position.x - o.mesh.position.x;
+                                const oz = this.mesh.position.z - o.mesh.position.z;
+                                const d = Math.hypot(ox, oz);
+                                if (d > 0.01 && d < 0.85) {
+                                    const push = (0.85 - d) / 0.85;
+                                    sepX += (ox / d) * push * 0.55;
+                                    sepZ += (oz / d) * push * 0.55;
+                                }
+                            }
+                            const combinedLen = Math.hypot(vx + sepX, vz + sepZ);
+                            if (combinedLen > 0.01) {
+                                vx = (vx + sepX) / combinedLen;
+                                vz = (vz + sepZ) / combinedLen;
+                            }
+                        }
+
+                        const step = Math.min(dist, moveSpeed * dt);
+                        this.mesh.position.x += vx * step;
+                        this.mesh.position.z += vz * step;
+                        this.targetRotY = Math.atan2(dx, dz);
+                    }
+                }
+
+                // Sync motorbike if riding
+                if (this.bike) {
+                    const rideBounce = this.waypoints.length > 0 ? Math.abs(Math.sin(this.animTime * 16)) * 0.025 : 0;
+                    this.bike.mesh.position.set(this.mesh.position.x, 0.06 + rideBounce, this.mesh.position.z);
+                    this.bike.mesh.rotation.y = this.mesh.rotation.y;
+                }
+
+                // Smooth rotation
+                let diff = this.targetRotY - this.mesh.rotation.y;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                this.mesh.rotation.y += diff * Math.min(1, dt * 10);
+
+                // Animate limbs based on pose
+                this.animatePose(dt);
+            }
+
+            animatePose(dt) {
+                const r = this.rig;
+                const t = this.animTime;
+
+                // Reset bodyPivot defaults smoothly when not sleeping
+                if (this.pose !== 'sleep') {
+                    r.bodyPivot.rotation.x = THREE.MathUtils.lerp(r.bodyPivot.rotation.x, 0, dt * 8);
+                    r.bodyPivot.rotation.z = THREE.MathUtils.lerp(r.bodyPivot.rotation.z, 0, dt * 8);
+                    r.bodyPivot.position.y = THREE.MathUtils.lerp(r.bodyPivot.position.y, 0, dt * 8);
+                    r.bodyPivot.position.z = THREE.MathUtils.lerp(r.bodyPivot.position.z, 0, dt * 8);
+                    r.leftArm.rotation.z = THREE.MathUtils.lerp(r.leftArm.rotation.z, 0, dt * 8);
+                    r.rightArm.rotation.z = THREE.MathUtils.lerp(r.rightArm.rotation.z, 0, dt * 8);
+                }
+
+                if (this.pose === 'walk') {
+                    const swing = Math.sin(t * 9) * 0.55;
+                    r.leftLeg.rotation.x = swing;
+                    r.rightLeg.rotation.x = -swing;
+                    if (this.carryingPackage) {
+                        r.leftArm.rotation.x = -1.05;
+                        r.rightArm.rotation.x = -1.05;
+                    } else {
+                        r.leftArm.rotation.x = -swing * 0.7;
+                        r.rightArm.rotation.x = swing * 0.7;
+                    }
+                    r.bodyPivot.position.y = Math.abs(Math.sin(t * 9)) * 0.05;
+                } else if (this.pose === 'sit' || this.pose === 'ride') {
+                    // Bent legs 90 degrees, lowered hip
+                    r.leftLeg.rotation.x = THREE.MathUtils.lerp(r.leftLeg.rotation.x, -Math.PI * 0.46, dt * 10);
+                    r.rightLeg.rotation.x = THREE.MathUtils.lerp(r.rightLeg.rotation.x, -Math.PI * 0.46, dt * 10);
+                    r.bodyPivot.position.y = this.pose === 'ride' ? 0.16 : -0.22;
+
+                    if (this.pose === 'ride') {
+                        r.leftArm.rotation.x = -0.85;
+                        r.rightArm.rotation.x = -0.85;
+                    } else {
+                        // Subtle typing/computer animation
+                        r.leftArm.rotation.x = -0.75 + Math.sin(t * 7) * 0.08;
+                        r.rightArm.rotation.x = -0.75 + Math.cos(t * 8) * 0.08;
+                    }
+                } else if (this.pose === 'sleep') {
+                    // Lie flat cleanly ON TOP of the mattress with head resting on the pillow
+                    const breath = Math.sin(t * 1.8) * 0.015;
+                    r.bodyPivot.rotation.x = THREE.MathUtils.lerp(r.bodyPivot.rotation.x, -Math.PI / 2, dt * 7);
+                    r.bodyPivot.position.y = THREE.MathUtils.lerp(r.bodyPivot.position.y, 0.67 + breath, dt * 7);
+                    r.bodyPivot.position.z = THREE.MathUtils.lerp(r.bodyPivot.position.z, 0.85, dt * 7);
+
+                    if (this.sleepStyle === 'bolster') {
+                        // Cozy side-lying pose hugging the bolster (meluk guling)
+                        r.bodyPivot.rotation.z = THREE.MathUtils.lerp(r.bodyPivot.rotation.z, -0.52, dt * 6);
+                        r.leftArm.rotation.x = THREE.MathUtils.lerp(r.leftArm.rotation.x, -1.05, dt * 6);
+                        r.leftArm.rotation.z = THREE.MathUtils.lerp(r.leftArm.rotation.z, -0.45, dt * 6);
+                        r.rightArm.rotation.x = THREE.MathUtils.lerp(r.rightArm.rotation.x, -0.85, dt * 6);
+                        r.rightArm.rotation.z = THREE.MathUtils.lerp(r.rightArm.rotation.z, 0.2, dt * 6);
+                        r.leftLeg.rotation.x = THREE.MathUtils.lerp(r.leftLeg.rotation.x, -0.28, dt * 6);
+                        r.rightLeg.rotation.x = THREE.MathUtils.lerp(r.rightLeg.rotation.x, -0.14, dt * 6);
+                    } else {
+                        // Relaxed lying on back (rebahan santai)
+                        r.bodyPivot.rotation.z = THREE.MathUtils.lerp(r.bodyPivot.rotation.z, 0, dt * 6);
+                        r.leftLeg.rotation.x = THREE.MathUtils.lerp(r.leftLeg.rotation.x, 0.05, dt * 6);
+                        r.rightLeg.rotation.x = THREE.MathUtils.lerp(r.rightLeg.rotation.x, 0.05, dt * 6);
+                        r.leftArm.rotation.x = THREE.MathUtils.lerp(r.leftArm.rotation.x, -0.15, dt * 6);
+                        r.rightArm.rotation.x = THREE.MathUtils.lerp(r.rightArm.rotation.x, -0.15, dt * 6);
+                        r.leftArm.rotation.z = THREE.MathUtils.lerp(r.leftArm.rotation.z, 0.14, dt * 6);
+                        r.rightArm.rotation.z = THREE.MathUtils.lerp(r.rightArm.rotation.z, -0.14, dt * 6);
+                    }
+
+                    // Spawn occasional Zzz
+                    if (Math.random() < dt * 0.7) {
+                        spawnZzz(this.mesh.position.x, 1.25, this.mesh.position.z);
+                    }
+                } else if (this.pose === 'cook') {
+                    r.leftLeg.rotation.x = 0;
+                    r.rightLeg.rotation.x = 0;
+                    r.leftArm.rotation.x = -0.6;
+                    r.rightArm.rotation.x = -0.9 + Math.sin(t * 6) * 0.22;
+                    if (Math.random() < dt * 2.5) {
+                        spawnSteam(13.1, 1.45, 0.6);
+                    }
+                } else {
+                    // Stand / Idle breathing
+                    r.leftLeg.rotation.x = THREE.MathUtils.lerp(r.leftLeg.rotation.x, 0, dt * 8);
+                    r.rightLeg.rotation.x = THREE.MathUtils.lerp(r.rightLeg.rotation.x, 0, dt * 8);
+                    if (this.carryingPackage) {
+                        r.leftArm.rotation.x = -1.05;
+                        r.rightArm.rotation.x = -1.05;
+                    } else {
+                        r.leftArm.rotation.x = Math.sin(t * 2) * 0.04;
+                        r.rightArm.rotation.x = -Math.sin(t * 2) * 0.04;
+                    }
+                }
+            }
+
+            destroy() {
+                scene.remove(this.mesh);
+                if (this.labelEl && this.labelEl.parentNode) {
+                    this.labelEl.parentNode.removeChild(this.labelEl);
+                }
+            }
+        }
+
+        // =====================================================================
+        // 8. SPAWN RESIDENTS & AI BEHAVIOR LOOP
+        // =====================================================================
+        function spawnResidents() {
+            ROOM_CONFIGS.forEach(cfg => {
+                const seatOffset = cfg.wing === 'north' ? { x: 0.62, z: 0 } : { x: 0, z: -0.62 };
+                const npc = new NPC({
+                    id: cfg.id,
+                    name: cfg.name,
+                    type: 'resident',
+                    roomId: cfg.id,
+                    roomCfg: cfg,
+                    schedule: cfg.schedule,
+                    appearance: cfg.appearance,
+                    startX: cfg.deskSpot.x + seatOffset.x,
+                    startZ: cfg.deskSpot.z + seatOffset.z
+                });
+                npc.pose = 'sit';
+                npc.targetRotY = cfg.deskSpot.rot + Math.PI;
+                npc.setActivity('Duduk di meja', '💻');
+                residents.push(npc);
+            });
+        }
+
+        function updateResidentAI(dt) {
+            const hour = GameState.minutes / 60;
+
+            residents.forEach(npc => {
+                // Skip if currently walking or busy with guest/package
+                if (npc.waypoints.length > 0) return;
+                if (npc.state === 'escorting_guest' || npc.state === 'fetching_package') return;
+
+                // 1. Check if away at work and time to return
+                if (npc.isAway) {
+                    if (npc.schedule.workEnd && hour >= npc.schedule.workEnd && hour < npc.schedule.workEnd + 1) {
+                        returnFromWork(npc);
+                    }
+                    return;
+                }
+
+                // 2. Check if time to leave for work
+                if (npc.schedule.workStart && hour >= npc.schedule.workStart && hour < npc.schedule.workStart + 0.3 && npc.state !== 'going_work') {
+                    leaveForWork(npc);
+                    return;
+                }
+
+                // 3. Check Sleep Schedule (21:00 sleepers vs Begadang night owls!)
+                const isSleepTime = npc.schedule.nightOwl
+                    ? (hour >= npc.schedule.sleepHour && hour < npc.schedule.wakeHour)
+                    : (hour >= npc.schedule.sleepHour || hour < npc.schedule.wakeHour);
+
+                if (isSleepTime && npc.state !== 'sleeping' && !npc.activeGuest) {
+                    goToBed(npc);
+                    return;
+                }
+
+                if (!isSleepTime && npc.state === 'sleeping') {
+                    npc.state = 'idle_room';
+                    npc.pose = 'stand';
+                    npc.setActivity('Bangun tidur', '☀️');
+                    if (roomLights[npc.roomId]) roomLights[npc.roomId].intensity = 0.6;
+                    npc.stateTimer = 4;
+                    return;
+                }
+
+                // Night owl begadang behavior after 21:00
+                if (npc.schedule.nightOwl && hour >= 21 && npc.state !== 'begadang' && !npc.activeGuest) {
+                    goToDesk(npc, true);
+                    return;
+                }
+
+                // 4. Check if there is a package waiting for this resident on the front table
+                const myPkgIndex = GameState.packagesOnTable.findIndex(p => p.roomId === npc.roomId && !p.claimed);
+                if (myPkgIndex !== -1 && npc.state !== 'sleeping' && npc.state !== 'in_bathroom') {
+                    fetchPackage(npc, GameState.packagesOnTable[myPkgIndex]);
+                    return;
+                }
+
+                // 5. Periodic autonomous activities (Sit, Stand, Bathroom, Cook)
+                npc.stateTimer -= dt;
+                if (npc.stateTimer > 0) return;
+
+                if (npc.state === 'in_bathroom') {
+                    FACILITIES.bathroom.occupiedBy = null;
+                    returnToRoom(npc);
+                    return;
+                }
+                if (npc.state === 'cooking') {
+                    FACILITIES.kitchen.occupiedBy = null;
+                    if (stoveGlowMesh) stoveGlowMesh.material.emissiveIntensity = 0;
+                    returnToRoom(npc);
+                    return;
+                }
+                if (npc.state === 'sleeping') {
+                    npc.stateTimer = 10;
+                    return;
+                }
+
+                // Choose next random cozy activity
+                const roll = Math.random();
+                if (roll < 0.22 && !FACILITIES.bathroom.occupiedBy && !npc.activeGuest) {
+                    goToBathroom(npc);
+                } else if (roll < 0.40 && !FACILITIES.kitchen.occupiedBy && hour >= 6 && hour <= 20.5 && !npc.activeGuest) {
+                    goToKitchen(npc);
+                } else if (roll < 0.72) {
+                    goToDesk(npc, false);
+                } else {
+                    // Stand and stretch inside own room
+                    const spot = new THREE.Vector3(
+                        npc.roomCfg.x + (Math.random() - 0.5) * 1.4,
+                        0.08,
+                        npc.roomCfg.z + (Math.random() - 0.5) * 1.2
+                    );
+                    npc.state = 'idle_room';
+                    npc.navigateTo(spot, () => {
+                        npc.pose = 'stand';
+                        npc.setActivity('Santai di kamar', '🧍');
+                        npc.stateTimer = 6 + Math.random() * 8;
+                    });
+                }
+            });
+        }
+
+        function goToDesk(npc, isBegadang) {
+            const d = npc.roomCfg.deskSpot;
+            const seatOffset = npc.roomCfg.wing === 'north' ? { x: 0.62, z: 0 } : { x: 0, z: -0.62 };
+            const target = new THREE.Vector3(d.x + seatOffset.x, 0.08, d.z + seatOffset.z);
+            npc.state = isBegadang ? 'begadang' : 'sitting_desk';
+            npc.navigateTo(target, () => {
+                npc.pose = 'sit';
+                npc.targetRotY = d.rot + Math.PI;
+                npc.setActivity(isBegadang ? 'Begadang di PC' : 'Duduk di meja', isBegadang ? '🌙💻' : '💻');
+                npc.stateTimer = 12 + Math.random() * 12;
+            }, npc.isInsideRoom(npc.roomCfg, npc.mesh.position) ? null : npc.roomCfg.doorIn,
+               npc.isInsideRoom(npc.roomCfg, npc.mesh.position) ? null : npc.roomCfg.doorOut);
+        }
+
+        function goToBed(npc) {
+            const b = npc.roomCfg.bedSpot;
+            const target = new THREE.Vector3(b.x, 0.08, b.z);
+            npc.state = 'sleeping';
+            npc.navigateTo(target, () => {
+                npc.pose = 'sleep';
+                npc.targetRotY = b.rot;
+                npc.setActivity(npc.sleepStyle === 'bolster' ? 'Tidur meluk guling' : 'Rebahan tidur', '💤');
+                if (roomLights[npc.roomId]) roomLights[npc.roomId].intensity = 0.08;
+                npc.stateTimer = 20;
+            }, npc.isInsideRoom(npc.roomCfg, npc.mesh.position) ? null : npc.roomCfg.doorIn,
+               npc.isInsideRoom(npc.roomCfg, npc.mesh.position) ? null : npc.roomCfg.doorOut);
+        }
+
+        function goToBathroom(npc) {
+            FACILITIES.bathroom.occupiedBy = npc.id;
+            npc.state = 'going_bathroom';
+            npc.setActivity('Ke kamar mandi', '🚿');
+            npc.navigateTo(
+                new THREE.Vector3(FACILITIES.bathroom.useSpot.x, 0.08, FACILITIES.bathroom.useSpot.z),
+                () => {
+                    npc.state = 'in_bathroom';
+                    npc.pose = 'stand';
+                    npc.setActivity('Di kamar mandi', '🚿');
+                    npc.stateTimer = 7 + Math.random() * 4;
+                },
+                FACILITIES.bathroom.doorIn,
+                FACILITIES.bathroom.doorOut
+            );
+        }
+
+        function goToKitchen(npc) {
+            FACILITIES.kitchen.occupiedBy = npc.id;
+            npc.state = 'going_kitchen';
+            npc.setActivity('Mau masak', '🍳');
+            npc.navigateTo(
+                new THREE.Vector3(12.1, 0.08, 0.5),
+                () => {
+                    npc.state = 'cooking';
+                    npc.pose = 'cook';
+                    npc.targetRotY = Math.PI / 2;
+                    npc.setActivity('Sedang masak', '🍳');
+                    if (stoveGlowMesh) stoveGlowMesh.material.emissiveIntensity = 1.4;
+                    npc.stateTimer = 9 + Math.random() * 5;
+                }
+            );
+        }
+
+        function returnToRoom(npc) {
+            npc.state = 'returning_room';
+            npc.setActivity('Kembali ke kamar', '🚶');
+            npc.navigateTo(
+                new THREE.Vector3(npc.roomCfg.x, 0.08, npc.roomCfg.z),
+                () => {
+                    npc.state = 'idle_room';
+                    npc.pose = 'stand';
+                    npc.setActivity('Di kamar', '🏠');
+                    npc.stateTimer = 4 + Math.random() * 4;
+                },
+                npc.roomCfg.doorIn,
+                npc.roomCfg.doorOut
+            );
+        }
+
+        function leaveForWork(npc) {
+            npc.state = 'going_work';
+            if (npc.schedule.hasBike) {
+                const bike = motorbikes[npc.schedule.bikeIndex];
+                npc.setActivity('Ke motor (kerja)', '🏍️');
+                npc.navigateTo(bike.parkPos.clone(), () => {
+                    npc.bike = bike;
+                    npc.passingGate = true;
+                    bike.rider = npc;
+                    bike.headlight.material.emissiveIntensity = 1.2;
+                    npc.pose = 'ride';
+                    npc.setActivity('Berangkat kerja', '🏍️');
+                    showToast(`🏍️ ${npc.name} berangkat kerja naik motor!`, 'info');
+                    npc.waypoints = [
+                        new THREE.Vector3(bike.parkPos.x, 0.08, 9.5),
+                        new THREE.Vector3(FACILITIES.gate.inside.x, 0.08, 9.8),
+                        new THREE.Vector3(FACILITIES.gate.inside.x, 0.08, FACILITIES.gate.inside.z),
+                        new THREE.Vector3(FACILITIES.gate.outside.x, 0.08, 14.5),
+                        new THREE.Vector3(FACILITIES.gate.streetExit.x, 0.08, 14.5)
+                    ];
+                    npc.onArrival = () => {
+                        npc.passingGate = false;
+                        npc.isAway = true;
+                        bike.mesh.visible = false;
+                        npc.state = 'at_work';
+                    };
+                });
+            } else {
+                npc.setActivity('Berangkat kuliah/kerja', '🎒');
+                showToast(`🚶 ${npc.name} berangkat keluar kos.`, 'info');
+                npc.passingGate = true;
+                npc.navigateTo(
+                    new THREE.Vector3(FACILITIES.gate.streetExit.x, 0.08, 14.5),
+                    () => {
+                        npc.passingGate = false;
+                        npc.isAway = true;
+                        npc.state = 'at_work';
+                    },
+                    FACILITIES.gate.outside,
+                    FACILITIES.gate.inside
+                );
+            }
+        }
+
+        function returnFromWork(npc) {
+            npc.isAway = false;
+            npc.mesh.visible = true;
+            npc.mesh.position.set(FACILITIES.gate.streetEnter.x, 0.08, FACILITIES.gate.streetEnter.z);
+            npc.passingGate = true;
+
+            if (npc.schedule.hasBike) {
+                const bike = motorbikes[npc.schedule.bikeIndex];
+                bike.mesh.visible = true;
+                npc.bike = bike;
+                npc.pose = 'ride';
+                npc.setActivity('Pulang kerja', '🏍️');
+                showToast(`🏍️ ${npc.name} pulang kerja & parkir motor.`, 'info');
+                npc.waypoints = [
+                    new THREE.Vector3(FACILITIES.gate.outside.x, 0.08, 14.5),
+                    new THREE.Vector3(FACILITIES.gate.inside.x, 0.08, FACILITIES.gate.inside.z),
+                    new THREE.Vector3(FACILITIES.gate.inside.x, 0.08, 9.5),
+                    new THREE.Vector3(bike.parkPos.x, 0.08, 9.5),
+                    bike.parkPos.clone()
+                ];
+                npc.onArrival = () => {
+                    npc.passingGate = false;
+                    bike.mesh.position.copy(bike.parkPos);
+                    bike.mesh.rotation.y = Math.PI;
+                    bike.headlight.material.emissiveIntensity = 0.2;
+                    bike.rider = null;
+                    npc.bike = null;
+                    returnToRoom(npc);
+                };
+            } else {
+                npc.pose = 'walk';
+                npc.setActivity('Pulang ke kos', '🏠');
+                npc.waypoints = [
+                    new THREE.Vector3(FACILITIES.gate.outside.x, 0.08, 14.2),
+                    new THREE.Vector3(FACILITIES.gate.inside.x, 0.08, FACILITIES.gate.inside.z)
+                ];
+                npc.onArrival = () => {
+                    npc.passingGate = false;
+                    returnToRoom(npc);
+                };
+            }
+        }
+
+        // =====================================================================
+        // 9. PACKAGE COURIER SYSTEM (WITH MOTORBIKE & PACKAGE SACK)
+        // =====================================================================
+        function spawnCourierEvent(manual = false) {
+            if (couriers.length > 0) {
+                if (manual) showToast('📦 Kurir paket masih di depan gerbang!', 'warn');
+                return;
+            }
+            const available = residents.filter(r => !r.isAway);
+            if (available.length === 0) return;
+            const targetRes = available[Math.floor(Math.random() * available.length)];
+
+            const startX = FACILITIES.gate.streetEnter.x + 4;
+            const roadZ = 14.6;
+            const courierBike = createCourierMotorbike(startX, roadZ);
+
+            const courier = new NPC({
+                id: 'courier_' + Date.now(),
+                name: 'Kurir Paket',
+                type: 'courier',
+                appearance: { skin: 0xdca57a, shirt: 0xf97316, pants: 0x1e293b, hair: 0x111827, hairStyle: 'helmet', glasses: false },
+                startX,
+                startZ: roadZ,
+                speed: 3.8
+            });
+            courier.bike = courierBike;
+            courier.courierBike = courierBike;
+            courier.pose = 'ride';
+            courier.passingGate = false; // Gate stays CLOSED until keeper approves!
+            courier.setActivity(`Antar paket K${targetRes.roomId}`, '🏍️📦');
+            couriers.push(courier);
+
+            // Park outside the gate on the roadside (x = -0.3, z = 14.2)
+            courier.waypoints = [new THREE.Vector3(-0.3, 0.08, 14.2)];
+            courier.onArrival = () => {
+                courier.pose = 'ride';
+                courier.targetRotY = Math.PI / 2;
+                AudioSys.bell();
+
+                const evtId = 'pkg_' + Date.now();
+                GameState.pendingGateEvents.push({
+                    id: evtId,
+                    type: 'courier',
+                    courier,
+                    resident: targetRes,
+                    title: `📦 Kurir Motor untuk ${targetRes.name}`,
+                    desc: `Kurir membawa karung paket untuk Kamar ${targetRes.roomId}. Izinkan taruh di meja paket depan?`
+                });
+                renderGateAlerts();
+                showToast(`🏍️📦 Kurir paket tiba di depan gerbang untuk ${targetRes.name} (Kamar ${targetRes.roomId})!`, 'info');
+            };
+        }
+
+        function handleCourierDecision(evtId, allow) {
+            const idx = GameState.pendingGateEvents.findIndex(e => e.id === evtId);
+            if (idx === -1) return;
+            const evt = GameState.pendingGateEvents.splice(idx, 1)[0];
+            renderGateAlerts();
+
+            const courier = evt.courier;
+            const cBike = courier.courierBike;
+
+            if (allow) {
+                GameState.score += 5;
+                // Courier gets off motorbike (leaves bike + package sack parked outside gate)
+                courier.bike = null;
+                courier.pose = 'walk';
+                courier.setCarryPackage(true);
+                courier.passingGate = true;
+                courier.setActivity('Taruh paket di depan', '📦');
+
+                courier.waypoints = [
+                    new THREE.Vector3(FACILITIES.gate.outside.x, 0.08, 13.8),
+                    new THREE.Vector3(FACILITIES.gate.inside.x, 0.08, 9.8),
+                    new THREE.Vector3(FACILITIES.packageTable.standSpot.x, 0.08, 9.8)
+                ];
+                courier.onArrival = () => {
+                    // Place 3D package box on table
+                    courier.setCarryPackage(false);
+                    const slotOffset = (GameState.packagesOnTable.length % 3 - 1) * 0.55;
+                    const boxMesh = makeMesh(new THREE.BoxGeometry(0.42, 0.34, 0.38), 0xd97706);
+                    boxMesh.position.set(FACILITIES.packageTable.pos.x + slotOffset, 1.08, FACILITIES.packageTable.pos.z);
+                    scene.add(boxMesh);
+
+                    GameState.packagesOnTable.push({
+                        id: 'box_' + Date.now(),
+                        roomId: evt.resident.roomId,
+                        mesh: boxMesh,
+                        claimed: false
+                    });
+
+                    // Notify resident via WA
+                    addWaMessage(evt.resident.id, 'in', `Makasih Pak/Bu Kos! Paket saya udah ditaruh di depan ya? Bentar lagi saya ambil 🙏`);
+                    showToast(`📦 Paket untuk ${evt.resident.name} sudah ditaruh di meja depan.`, 'success');
+
+                    // Courier walks back out to parked motorbike
+                    courier.setActivity('Kembali ke motor', '🚶');
+                    courier.waypoints = [
+                        new THREE.Vector3(FACILITIES.gate.inside.x, 0.08, 9.8),
+                        new THREE.Vector3(FACILITIES.gate.outside.x, 0.08, 13.8),
+                        new THREE.Vector3(-0.3, 0.08, 14.2)
+                    ];
+                    courier.onArrival = () => {
+                        // Mount motorbike again & drive off!
+                        courier.passingGate = false;
+                        courier.bike = cBike;
+                        courier.pose = 'ride';
+                        courier.setActivity('Lanjut antar paket', '🏍️');
+                        courier.waypoints = [new THREE.Vector3(FACILITIES.gate.streetExit.x, 0.08, 14.6)];
+                        courier.onArrival = () => {
+                            if (cBike) scene.remove(cBike.mesh);
+                            courier.destroy();
+                            const ci = couriers.indexOf(courier);
+                            if (ci !== -1) couriers.splice(ci, 1);
+                        };
+                    };
+                };
+            } else {
+                // Rejected: stays on motorbike and drives away without opening gate
+                courier.passingGate = false;
+                courier.pose = 'ride';
+                courier.setActivity('Paket ditolak', '❌');
+                courier.waypoints = [new THREE.Vector3(FACILITIES.gate.streetExit.x, 0.08, 14.6)];
+                courier.onArrival = () => {
+                    if (cBike) scene.remove(cBike.mesh);
+                    courier.destroy();
+                    const ci = couriers.indexOf(courier);
+                    if (ci !== -1) couriers.splice(ci, 1);
+                };
+            }
+        }
+
+        function fetchPackage(npc, pkg) {
+            pkg.claimed = true;
+            npc.state = 'fetching_package';
+            npc.setActivity('Ambil paket di depan', '📦');
+            npc.navigateTo(new THREE.Vector3(FACILITIES.packageTable.standSpot.x, 0.08, FACILITIES.packageTable.standSpot.z), () => {
+                // Pick up 3D box
+                scene.remove(pkg.mesh);
+                const idx = GameState.packagesOnTable.indexOf(pkg);
+                if (idx !== -1) GameState.packagesOnTable.splice(idx, 1);
+                npc.setCarryPackage(true);
+                npc.setActivity('Bawa paket ke kamar', '📦');
+
+                npc.navigateTo(
+                    new THREE.Vector3(npc.roomCfg.x, 0.08, npc.roomCfg.z),
+                    () => {
+                        npc.setCarryPackage(false);
+                        npc.state = 'idle_room';
+                        npc.pose = 'stand';
+                        npc.setActivity('Unboxing paket', '🎁');
+                        npc.stateTimer = 8;
+                    },
+                    npc.roomCfg.doorIn,
+                    npc.roomCfg.doorOut
+                );
+            });
+        }
+
+        // =====================================================================
+        // 10. GUEST SYSTEM & WHATSAPP PERMISSION WORKFLOW
+        // =====================================================================
+        const waChats = {}; // keyed by resident id
+
+        function initWhatsAppData() {
+            ROOM_CONFIGS.forEach(r => {
+                waChats[r.id] = {
+                    residentId: r.id,
+                    name: r.name,
+                    roomLabel: `Kamar ${r.id}`,
+                    avatarColor: r.avatarColor,
+                    unread: 0,
+                    pendingRequest: null,
+                    messages: [
+                        { from: 'in', text: `Halo Pak/Bu Kos! Saya ${r.name} penghuni Kamar ${r.id}. Kalau ada apa-apa saya kabari di sini ya 😊`, time: '07:00' }
+                    ]
+                };
+            });
+            renderWaList();
+        }
+
+        function formatTime(mins) {
+            const h = Math.floor(mins / 60) % 24;
+            const m = Math.floor(mins % 60);
+            return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        }
+
+        function addWaMessage(resId, from, text) {
+            const chat = waChats[resId];
+            if (!chat) return;
+            chat.messages.push({ from, text, time: formatTime(GameState.minutes) });
+            if (from === 'in') {
+                if (!GameState.waOpen || GameState.activeWaChatId !== resId) {
+                    chat.unread++;
+                }
+                AudioSys.waPing();
+            }
+            updateWaUnreadBadge();
+            if (GameState.waOpen) {
+                if (GameState.activeWaChatId === resId) renderWaChat(resId);
+                else renderWaList();
+            }
+        }
+
+        function spawnGuestEvent(manual = false) {
+            const eligible = residents.filter(r => !r.isAway && !r.activeGuest && r.state !== 'sleeping' && !waChats[r.id].pendingRequest);
+            if (eligible.length === 0) {
+                if (manual) showToast('Semua penghuni sedang sibuk/tidur atau sudah punya tamu.', 'warn');
+                return;
+            }
+            const host = eligible[Math.floor(Math.random() * eligible.length)];
+            const guestName = GUEST_NAMES[Math.floor(Math.random() * GUEST_NAMES.length)];
+
+            const shirtColors = [0xec4899, 0x14b8a6, 0x8b5cf6, 0xeab308, 0x06b6d4, 0xf43f5e];
+            const hairStyles = ['spiky', 'ponytail', 'curly', 'bun', 'short'];
+            const guest = new NPC({
+                id: 'guest_' + Date.now(),
+                name: guestName,
+                type: 'guest',
+                roomId: host.roomId,
+                roomCfg: host.roomCfg,
+                hostResident: host,
+                appearance: {
+                    skin: 0xf1c27d,
+                    shirt: shirtColors[Math.floor(Math.random() * shirtColors.length)],
+                    pants: 0x1e293b,
+                    hair: 0x1c1917,
+                    hairStyle: hairStyles[Math.floor(Math.random() * hairStyles.length)],
+                    glasses: Math.random() > 0.6
+                },
+                startX: FACILITIES.gate.streetEnter.x + 9,
+                startZ: FACILITIES.gate.outside.z,
+                speed: 3.6
+            });
+            guest.passingGate = false; // Gate stays CLOSED while waiting!
+            guest.pose = 'walk';
+            guest.setActivity(`Menuju gerbang`, '🚶');
+            guests.push(guest);
+
+            guest.waypoints = [new THREE.Vector3(4.3, 0.08, 13.7)];
+            guest.onArrival = () => {
+                guest.pose = 'stand';
+                guest.targetRotY = Math.PI;
+                guest.setActivity(`Menunggu di gerbang`, '⏳');
+
+                // Resident sends a WhatsApp message asking permission from the Kos Keeper
+                const chat = waChats[host.id];
+                chat.pendingRequest = {
+                    guest,
+                    guestName,
+                    host
+                };
+                addWaMessage(
+                    host.id,
+                    'in',
+                    `Permisi Pak/Bu Kos 🙏 Teman saya (${guestName}) baru sampai di depan gerbang mau main sebentar ke Kamar ${host.roomId}. Boleh saya jemput masuk?`
+                );
+
+                // Also show a shortcut alert card at bottom-left
+                GameState.pendingGateEvents.push({
+                    id: 'guest_' + guest.id,
+                    type: 'guest_wa',
+                    resident: host,
+                    title: `💬 Pesan WA dari ${host.name}`,
+                    desc: `Minta izin temannya (${guestName}) masuk ke Kamar ${host.roomId}.`
+                });
+                renderGateAlerts();
+                showToast(`💬 WA masuk dari ${host.name} (Kamar ${host.roomId})!`, 'wa');
+            };
+        }
+
+        function sendCustomWaMessage(resId, quickText = null) {
+            const input = document.getElementById('wa-chat-input');
+            const text = (quickText !== null ? quickText : (input ? input.value : '')).trim();
+            if (!text) return;
+            if (input && quickText === null) input.value = '';
+
+            const chat = waChats[resId];
+            const res = residents.find(r => r.id === resId);
+            if (!chat || !res) return;
+
+            const lower = text.toLowerCase();
+
+            // 1. Check if message matches WA Action Menu intent for a pending guest permission!
+            if (chat.pendingRequest) {
+                const isReject = /(tolak|jangan|ga boleh|gak boleh|nggak boleh|tidak boleh|gak bisa|ga bisa|tidak bisa|tutup|pulang aja|suruh pulang|jam malam|no\b)/.test(lower);
+                const isAllow = /(boleh|izin|silakan|silahkan|jemput|masuk aja|masuk lah|acc|oke|ok\b|iya|ya udah|monggo|gas)/.test(lower);
+                if (isReject) {
+                    handleGuestPermission(resId, false, text);
+                    return;
+                }
+                if (isAllow) {
+                    handleGuestPermission(resId, true, text);
+                    return;
+                }
+            }
+
+            // 2. Check if message matches WA Action Menu intent to send an active guest home!
+            if (res.activeGuest) {
+                const isSendHome = /(suruh pulang|disuruh pulang|pulang sekarang|segera pulang|usir|jam malam|lewat jam|udah jam 21|sudah jam 21|jam 9|bubar|selesai bertamu|keluar sekarang)/.test(lower);
+                if (isSendHome) {
+                    sendGuestHome(res.activeGuest, true, text);
+                    return;
+                }
+            }
+
+            // Otherwise, send as normal chat and generate smart contextual reply
+            addWaMessage(resId, 'out', text);
+
+            let reply = '';
+            if (res.state === 'sleeping') {
+                reply = 'Zzz... maaf Pak/Bu Kos saya sudah tidur, besok pagi saya balas ya 😴';
+            } else if (res.isAway) {
+                if (/(pulang|jam berapa|dimana|di mana|kapan)/.test(lower)) {
+                    reply = `Saya masih di luar kerja/kuliah Pak/Bu Kos, nanti sekitar jam ${Math.floor(res.schedule.workEnd || 17)}:00 saya pulang 🙏`;
+                } else {
+                    reply = 'Halo Pak/Bu Kos, saya lagi di luar kos (kerja/kuliah). Nanti sore begitu sampai saya cek ya 🙏';
+                }
+            } else if (/(paket|kurir|kiriman|barang|belanja|shopee|tokped)/.test(lower)) {
+                const hasPkg = GameState.packagesOnTable.some(p => p.roomId === res.roomId);
+                reply = hasPkg
+                    ? 'Iya Pak/Bu Kos, bentar lagi saya jalan ke meja depan buat ambil paketnya 📦'
+                    : 'Oh belum ada paket buat saya di meja depan kayaknya Pak/Bu Kos, makasih infonya ya! 😊';
+            } else if (/(tamu|temen|teman|jam malam|21|jam 9|bertamu)/.test(lower)) {
+                if (res.activeGuest) {
+                    reply = `Iya Pak/Bu Kos, saya lagi sama ${res.activeGuest.name} di Kamar ${res.roomId}. Tenang nggak bakal lewat jam 21:00 kok 🙏`;
+                } else {
+                    reply = 'Siap Pak/Bu Kos! Kalau nanti ada teman main pasti saya chat izin dulu & patuh batas jam 21:00 👍';
+                }
+            } else if (/(bersih|sampah|berantakan|kotor|sapu|pel|dapur|cuci)/.test(lower)) {
+                reply = 'Siap Pak/Bu Kos! Kamar sama dapur selalu saya beresin & buang sampah di tempatnya 🧹✨';
+            } else if (/(berisik|ribut|pelan|suara|volume|tenang|musik)/.test(lower)) {
+                reply = 'Eh maaf Pak/Bu Kos kalau agak kedengaran, langsung saya kecilin suaranya ya 🙏🔇';
+            } else if (/(sewa|bayar|tagihan|transfer|uang kos|bulanan)/.test(lower)) {
+                reply = 'Aman Pak/Bu Kos, uang sewa kos bulan ini sudah beres aman lancar 💸😊';
+            } else if (/(wifi|internet|listrik|air|ac|lampu|rusak|mati)/.test(lower)) {
+                reply = `Di Kamar ${res.roomId} listrik, air, sama WiFi lancar jaya kok Pak/Bu Kos, makasih sudah ngecek! 👍`;
+            } else if (/(makan|masak|lapar|mie|kopi)/.test(lower)) {
+                reply = res.state === 'cooking'
+                    ? 'Pas banget, ini saya lagi masak di dapur bersama Pak/Bu Kos, wangi kan? 🍳😄'
+                    : 'Udah makan tadi Pak/Bu Kos, nanti kalau lapar paling masak bentar di dapur bersama 🍜';
+            } else if (/(tidur|begadang|ngantuk|istirahat|malam)/.test(lower)) {
+                reply = res.schedule.nightOwl
+                    ? 'Hehe iya Pak/Bu Kos, saya emang agak begadang ngerjain kerjaan di PC, tapi tenang nggak berisik kok 🌙💻'
+                    : 'Siap Pak/Bu Kos, saya biasa tidur jam 9 malam biar besok segar 😴';
+            } else if (/(makasih|terima kasih|thanks|oke|ok\b|siap|mantap|bagus)/.test(lower)) {
+                reply = 'Sama-sama Pak/Bu Kos! Sehat selalu ya 😊🙏';
+            } else if (/(lagi apa|ngapain|apa kabar|halo|hai|hei|p\b|pagi|siang|sore|malam|gimana|posisi|dimana|di mana)/.test(lower)) {
+                if (res.state === 'cooking') reply = 'Halo Pak/Bu Kos! Saya lagi masak di dapur bersama nih 🍳';
+                else if (res.state === 'in_bathroom') reply = 'Bentar Pak/Bu Kos, saya lagi di kamar mandi nih 🚿😅';
+                else if (res.state === 'begadang') reply = 'Halo Pak/Bu Kos, masih begadang depan PC di kamar nih 🌙💻';
+                else if (res.activeGuest) reply = `Halo Pak/Bu Kos, saya lagi ngobrol santai sama ${res.activeGuest.name} di Kamar ${res.roomId} 😊`;
+                else reply = `Halo Pak/Bu Kos! Kabar baik, saya lagi ${res.activity.toLowerCase()} di Kamar ${res.roomId} nih 😊`;
+            } else {
+                reply = `Oh begitu ya Pak/Bu Kos, siap dimengerti! Saya lagi ${res.activity.toLowerCase()} di Kamar ${res.roomId}, kabari aja kalau ada perlu lagi 🙏`;
+            }
+
+            setTimeout(() => {
+                addWaMessage(resId, 'in', reply);
+            }, 600 + Math.random() * 450);
+        }
+
+        function handleGuestPermission(resId, allow, customText = null) {
+            const chat = waChats[resId];
+            if (!chat || !chat.pendingRequest) return;
+            const req = chat.pendingRequest;
+            chat.pendingRequest = null;
+
+            // Remove shortcut gate alert
+            GameState.pendingGateEvents = GameState.pendingGateEvents.filter(e => e.id !== 'guest_' + req.guest.id);
+            renderGateAlerts();
+
+            const hour = GameState.minutes / 60;
+            const isCurfew = (hour >= 21 || hour < 6);
+            const host = req.host;
+            const guest = req.guest;
+
+            if (allow) {
+                addWaMessage(resId, 'out', customText || `Iya boleh ${host.name.split(' ')[0]}, silakan jemput ${req.guestName} di depan gerbang ya. Ingat batas bertamu jam 21:00.`);
+                if (isCurfew) {
+                    GameState.score = Math.max(0, GameState.score - 15);
+                    AudioSys.warn();
+                    showToast(`⚠️ Aturan dilanggar! Jam bertamu hanya 06:00 - 21:00 (-15 Skor)`, 'warn');
+                } else {
+                    GameState.score += 10;
+                    showToast(`✅ Izin diberikan! ${host.name} menjemput ${req.guestName} di gerbang.`, 'success');
+                }
+
+                setTimeout(() => {
+                    addWaMessage(resId, 'in', `Siap makasih banyak Pak/Bu Kos! Saya langsung ke depan jemput ${req.guestName} 🏃`);
+                }, 400);
+
+                // Resident walks to front gate to pick up their friend!
+                host.activeGuest = guest;
+                host.state = 'escorting_guest';
+                host.passingGate = true;
+                host.setActivity(`Jemput ${req.guestName}`, '🤝');
+                host.navigateTo(new THREE.Vector3(FACILITIES.gate.inside.x, 0.08, FACILITIES.gate.inside.z), () => {
+                    // Both walk together to host's room using safe corridors!
+                    host.passingGate = false;
+                    guest.passingGate = true;
+                    host.setActivity(`Antar ${req.guestName} ke kamar`, '👥');
+                    guest.setActivity(`Bertamu ke K${host.roomId}`, '👥');
+
+                    host.navigateTo(
+                        new THREE.Vector3(host.roomCfg.x, 0.08, host.roomCfg.z),
+                        () => {
+                            host.state = 'idle_room';
+                            host.pose = 'stand';
+                            host.setActivity(`Ngobrol sama ${req.guestName}`, '💬');
+                            host.stateTimer = 25;
+                        },
+                        host.roomCfg.doorIn,
+                        host.roomCfg.doorOut,
+                        host.roomId
+                    );
+
+                    const corridorToRoom = getCorridorRoute(FACILITIES.gate.inside.x, 9.8, host.roomCfg.doorOut.x, host.roomCfg.doorOut.z);
+                    guest.targetDoorRoomId = host.roomId;
+                    guest.waypoints = [
+                        new THREE.Vector3(FACILITIES.gate.outside.x, 0.08, 13.6),
+                        new THREE.Vector3(FACILITIES.gate.inside.x, 0.08, 9.8),
+                        ...corridorToRoom,
+                        new THREE.Vector3(host.roomCfg.doorOut.x, 0.08, host.roomCfg.doorOut.z),
+                        new THREE.Vector3(host.roomCfg.doorIn.x, 0.08, host.roomCfg.doorIn.z),
+                        new THREE.Vector3(host.roomCfg.guestSpot.x, 0.08, host.roomCfg.guestSpot.z)
+                    ];
+                    guest.pose = 'walk';
+                    guest.onArrival = () => {
+                        guest.passingGate = false;
+                        guest.pose = 'stand';
+                        guest.setActivity(`Tamu di K${host.roomId}`, '👥');
+                        guest.state = 'visiting';
+                        guest.stateTimer = 35 + Math.random() * 20;
+                    };
+                });
+            } else {
+                // Rejected
+                const reason = isCurfew
+                    ? `Maaf ${host.name.split(' ')[0]}, sudah lewat jam malam (batas tamu 06:00 - 21:00). Tidak boleh masuk ya.`
+                    : `Maaf ${host.name.split(' ')[0]}, untuk saat ini tamu belum bisa masuk ya.`;
+                addWaMessage(resId, 'out', customText || reason);
+
+                if (isCurfew) {
+                    GameState.score += 15;
+                    showToast(`🛡️ Tegas! Menolak tamu di luar jam bertamu (+15 Skor)`, 'success');
+                }
+                setTimeout(() => {
+                    addWaMessage(resId, 'in', `Oh iya maaf Pak/Bu Kos, saya kabari ${req.guestName} biar pulang sekarang 🙏`);
+                }, 400);
+
+                guest.setActivity('Pulang (ditolak)', '🚶');
+                guest.waypoints = [new THREE.Vector3(FACILITIES.gate.streetExit.x, 0.08, FACILITIES.gate.streetExit.z)];
+                guest.pose = 'walk';
+                guest.onArrival = () => {
+                    guest.destroy();
+                    const gi = guests.indexOf(guest);
+                    if (gi !== -1) guests.splice(gi, 1);
+                };
+            }
+            if (GameState.waOpen && GameState.activeWaChatId === resId) renderWaChat(resId);
+        }
+
+        function sendGuestHome(guest, remindedByKeeper = false, customText = null) {
+            if (!guest || guest.state === 'leaving') return;
+            guest.state = 'leaving';
+            const host = guest.hostResident;
+            if (host) {
+                host.activeGuest = null;
+                if (remindedByKeeper) {
+                    addWaMessage(host.id, 'out', customText || `Halo ${host.name.split(' ')[0]}, sudah waktunya jam malam nih. Tolong temannya (${guest.name}) segera pamit pulang ya.`);
+                    GameState.score += 10;
+                    showToast(`🕘 Mengingatkan ${host.name} agar tamunya pulang (+10 Skor)`, 'success');
+                    setTimeout(() => {
+                        addWaMessage(host.id, 'in', `Siap Pak/Bu Kos! ${guest.name} langsung pamit pulang sekarang 🙏`);
+                    }, 350);
+                }
+            }
+            guest.passingGate = true;
+            guest.setActivity('Pamit pulang', '👋');
+            guest.navigateTo(
+                new THREE.Vector3(FACILITIES.gate.streetExit.x, 0.08, 14.2),
+                () => {
+                    guest.passingGate = false;
+                    guest.destroy();
+                    const gi = guests.indexOf(guest);
+                    if (gi !== -1) guests.splice(gi, 1);
+                },
+                FACILITIES.gate.outside,
+                FACILITIES.gate.inside
+            );
+            if (GameState.waOpen && host && GameState.activeWaChatId === host.id) renderWaChat(host.id);
+        }
+
+        // =====================================================================
+        // 11. ANIMATED DOORS (SMART TRIGGER - NO ACCIDENTAL OPENING)
+        // =====================================================================
+        function updateDoors(dt) {
+            const allNpcs = [...residents, ...guests, ...couriers].filter(n => !n.isAway);
+
+            doors.forEach(d => {
+                const triggerRadius = d.isGate ? 2.4 : 1.35;
+                let near = false;
+                for (let i = 0; i < allNpcs.length; i++) {
+                    const npc = allNpcs[i];
+                    if (npc.waypoints.length === 0) continue; // Stationary NPCs never trigger doors
+
+                    if (d.isGate) {
+                        // Gate ONLY opens for NPCs authorized to pass through the gate
+                        if (!npc.passingGate) continue;
+                    } else {
+                        // Room/bathroom doors ONLY open for NPCs actually entering/exiting THAT room
+                        const isForThisRoom = (npc.targetDoorRoomId === d.roomId) ||
+                            (d.roomId === 'bathroom' && (npc.state === 'going_bathroom' || npc.isInsideBathroom(npc.mesh.position))) ||
+                            (typeof d.roomId === 'number' && npc.roomId === d.roomId && npc.roomCfg && npc.isInsideRoom(npc.roomCfg, npc.mesh.position));
+                        if (!isForThisRoom) continue;
+                    }
+
+                    const p = npc.mesh.position;
+                    const dist = Math.hypot(p.x - d.center.x, p.z - d.center.z);
+                    if (dist < triggerRadius) {
+                        near = true;
+                        break;
+                    }
+                }
+
+                if (near && !d.isOpen) {
+                    d.isOpen = true;
+                    d.targetOffset = d.openDir * (Math.PI * 0.48);
+                    AudioSys.doorSound();
+                } else if (!near && d.isOpen) {
+                    d.isOpen = false;
+                    d.targetOffset = 0;
+                }
+
+                d.currentOffset = THREE.MathUtils.lerp(d.currentOffset, d.targetOffset, Math.min(1, dt * 7));
+                d.pivot.rotation.y = d.baseRot + d.currentOffset;
+            });
+        }
+
+        function spawnSteam(x, y, z) {
+            const m = makeMesh(new THREE.SphereGeometry(0.09, 8, 8), 0xffffff, { castShadow: false, receiveShadow: false });
+            m.material.transparent = true;
+            m.material.opacity = 0.65;
+            m.position.set(x + (Math.random() - 0.5) * 0.18, y, z + (Math.random() - 0.5) * 0.18);
+            scene.add(m);
+            steamParticles.push({ mesh: m, life: 1.2 });
+        }
+
+        function spawnZzz(x, y, z) {
+            const m = makeMesh(new THREE.SphereGeometry(0.07, 6, 6), 0x93c5fd, { emissive: 0x60a5fa, emissiveIntensity: 0.8, castShadow: false });
+            m.material.transparent = true;
+            m.material.opacity = 0.85;
+            m.position.set(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3);
+            scene.add(m);
+            zzzParticles.push({ mesh: m, life: 1.8 });
+        }
+
+        function updateParticles(dt) {
+            for (let i = steamParticles.length - 1; i >= 0; i--) {
+                const p = steamParticles[i];
+                p.life -= dt;
+                p.mesh.position.y += dt * 0.7;
+                p.mesh.scale.addScalar(dt * 0.6);
+                p.mesh.material.opacity = Math.max(0, p.life * 0.5);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    steamParticles.splice(i, 1);
+                }
+            }
+            for (let i = zzzParticles.length - 1; i >= 0; i--) {
+                const p = zzzParticles[i];
+                p.life -= dt;
+                p.mesh.position.y += dt * 0.45;
+                p.mesh.position.x += Math.sin(p.life * 5) * dt * 0.2;
+                p.mesh.material.opacity = Math.max(0, p.life * 0.5);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    zzzParticles.splice(i, 1);
+                }
+            }
+        }
+
+        function updateDayNightCycle() {
+            const h = GameState.minutes / 60;
+            // Smooth daylight factor (0 at night, 1 at noon)
+            let dayFactor = 0;
+            if (h >= 6 && h <= 18) {
+                dayFactor = Math.sin(((h - 6) / 12) * Math.PI);
+            }
+
+            // Sky & Fog colors
+            const nightSky = new THREE.Color(0x0f172a);
+            const duskSky = new THREE.Color(0x4338ca);
+            const daySky = new THREE.Color(0x334155); // Moody architectural backdrop like reference images
+
+            const skyCol = nightSky.clone().lerp(daySky, dayFactor);
+            if ((h > 16.5 && h < 19) || (h > 5.5 && h < 7)) {
+                skyCol.lerp(duskSky, 0.22);
+            }
+            scene.background.copy(skyCol);
+            scene.fog.color.copy(skyCol);
+
+            sunLight.intensity = 0.15 + dayFactor * 1.1;
+            const sunAngle = ((h - 6) / 12) * Math.PI;
+            sunLight.position.set(Math.cos(sunAngle) * 24, Math.max(6, Math.sin(sunAngle) * 28), 15);
+            hemiLight.intensity = 0.28 + dayFactor * 0.48;
+            moonLight.intensity = (1 - dayFactor) * 0.35;
+
+            // Update clock UI & curfew badge
+            document.getElementById('clock-display').textContent = formatTime(GameState.minutes);
+            document.getElementById('day-display').textContent = `Hari ${GameState.day}`;
+            const iconEl = document.getElementById('time-icon');
+            if (h >= 6 && h < 17) iconEl.textContent = '☀️';
+            else if (h >= 17 && h < 19) iconEl.textContent = '🌇';
+            else iconEl.textContent = '🌙';
+
+            const curfewEl = document.getElementById('curfew-badge');
+            if (h >= 21 || h < 6) {
+                curfewEl.textContent = '● Jam Malam! Tamu Dilarang (21:00 - 06:00)';
+                curfewEl.className = 'text-[10px] font-semibold text-rose-400';
+            } else {
+                curfewEl.textContent = '● Jam Bertamu Buka (06:00 - 21:00)';
+                curfewEl.className = 'text-[10px] font-semibold text-emerald-400';
+            }
+        }
+
+        // =====================================================================
+        // 12. UI RENDERING (WA CHAT, ROOM MONITOR, GATE ALERTS, LABELS)
+        // =====================================================================
+        function toggleWA() {
+            GameState.waOpen = !GameState.waOpen;
+            const panel = document.getElementById('wa-panel');
+            panel.classList.toggle('hidden', !GameState.waOpen);
+            if (GameState.waOpen) {
+                // Close room drawer on small screens so panels don't overlap
+                if (window.innerWidth < 1024) {
+                    document.getElementById('room-drawer').classList.add('hidden');
+                }
+                if (GameState.activeWaChatId) renderWaChat(GameState.activeWaChatId);
+                else renderWaList();
+            }
+        }
+
+        function openWaChat(resId) {
+            GameState.waOpen = true;
+            document.getElementById('wa-panel').classList.remove('hidden');
+            GameState.activeWaChatId = resId;
+            waChats[resId].unread = 0;
+            updateWaUnreadBadge();
+            renderWaChat(resId);
+        }
+
+        function waShowList() {
+            GameState.activeWaChatId = null;
+            renderWaList();
+        }
+
+        function updateWaUnreadBadge() {
+            const total = Object.values(waChats).reduce((s, c) => s + c.unread, 0);
+            const badges = [
+                document.getElementById('wa-unread-badge'),
+                document.getElementById('wa-unread-badge-mob')
+            ];
+            const fabs = [
+                document.getElementById('wa-fab'),
+                document.getElementById('wa-fab-mob')
+            ];
+            badges.forEach(badge => {
+                if (!badge) return;
+                if (total > 0) {
+                    badge.textContent = total;
+                    badge.classList.remove('hidden');
+                } else {
+                    badge.classList.add('hidden');
+                }
+            });
+            fabs.forEach(fab => {
+                if (!fab) return;
+                fab.classList.toggle('wa-pulse', total > 0);
+            });
+        }
+
+        function renderWaList() {
+            document.getElementById('wa-back-btn').classList.add('hidden');
+            document.getElementById('wa-header-avatar').textContent = 'PK';
+            document.getElementById('wa-header-avatar').style.backgroundColor = '#059669';
+            document.getElementById('wa-header-title').textContent = 'WA Penjaga Kos';
+            document.getElementById('wa-header-sub').textContent = '6 penghuni aktif';
+
+            document.getElementById('wa-list-view').classList.remove('hidden');
+            document.getElementById('wa-chat-view').classList.add('hidden');
+
+            const listEl = document.getElementById('wa-list-view');
+            listEl.innerHTML = '';
+
+            Object.values(waChats).forEach(chat => {
+                const lastMsg = chat.messages[chat.messages.length - 1];
+                const res = residents.find(r => r.id === chat.residentId);
+                const hasGuest = res && res.activeGuest;
+                const row = document.createElement('button');
+                row.className = 'w-full px-4 py-3 flex items-center gap-3 hover:bg-white/5 text-left transition';
+                row.onclick = () => openWaChat(chat.residentId);
+                row.innerHTML = `
+                    <div class="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm text-white shrink-0" style="background:${chat.avatarColor}">
+                        ${chat.name.split(' ').map(w => w[0]).join('').slice(0, 2)}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-bold text-sm text-slate-100 truncate">${chat.name}</span>
+                            <span class="text-[10px] text-slate-400 shrink-0">${lastMsg ? lastMsg.time : ''}</span>
+                        </div>
+                        <div class="flex items-center justify-between gap-2 mt-0.5">
+                            <span class="text-xs text-slate-400 truncate">
+                                ${chat.pendingRequest ? '🔔 Minta izin tamu masuk...' : (hasGuest ? `👥 Ada tamu (${res.activeGuest.name})` : (lastMsg ? lastMsg.text : ''))}
+                            </span>
+                            ${chat.unread > 0 ? `<span class="min-w-[20px] h-5 px-1.5 rounded-full bg-[#25D366] text-slate-950 text-[10px] font-extrabold flex items-center justify-center shrink-0">${chat.unread}</span>` : ''}
+                        </div>
+                    </div>
+                `;
+                listEl.appendChild(row);
+            });
+        }
+
+        function renderWaChat(resId) {
+            const chat = waChats[resId];
+            const res = residents.find(r => r.id === resId);
+            document.getElementById('wa-back-btn').classList.remove('hidden');
+            document.getElementById('wa-header-avatar').textContent = chat.name.split(' ').map(w => w[0]).join('').slice(0, 2);
+            document.getElementById('wa-header-avatar').style.backgroundColor = chat.avatarColor;
+            document.getElementById('wa-header-title').textContent = `${chat.name}`;
+            document.getElementById('wa-header-sub').textContent = `${chat.roomLabel} • ${res ? res.activity : 'Online'}`;
+
+            document.getElementById('wa-list-view').classList.add('hidden');
+            document.getElementById('wa-chat-view').classList.remove('hidden');
+
+            const msgEl = document.getElementById('wa-messages');
+            msgEl.innerHTML = '';
+            chat.messages.forEach(m => {
+                const wrap = document.createElement('div');
+                wrap.className = `flex ${m.from === 'out' ? 'justify-end' : 'justify-start'}`;
+                wrap.innerHTML = `
+                    <div class="max-w-[82%] px-3 py-2 shadow ${m.from === 'out' ? 'wa-bubble-out' : 'wa-bubble-in'}">
+                        <p class="leading-relaxed">${m.text}</p>
+                        <div class="text-[9px] text-right text-white/50 mt-1">${m.time} ${m.from === 'out' ? '✓✓' : ''}</div>
+                    </div>
+                `;
+                msgEl.appendChild(wrap);
+            });
+            msgEl.scrollTop = msgEl.scrollHeight;
+
+            // Contextual Action Bar + Free Chat Input
+            const bar = document.getElementById('wa-action-bar');
+            bar.innerHTML = '';
+            const hour = GameState.minutes / 60;
+            const isCurfew = (hour >= 21 || hour < 6);
+
+            let topActionsHtml = '';
+            if (chat.pendingRequest) {
+                topActionsHtml = `
+                    <div class="text-[11px] text-center ${isCurfew ? 'text-rose-300' : 'text-amber-300'} font-semibold">
+                        ${isCurfew ? '⚠️ Jam Malam (21:00-06:00)! Sebaiknya tolak tamu.' : `Teman (${chat.pendingRequest.guestName}) menunggu di gerbang:`}
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="handleGuestPermission(${resId}, true)" class="py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition">✅ Izinkan Masuk</button>
+                        <button onclick="handleGuestPermission(${resId}, false)" class="py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs transition">❌ Tolak</button>
+                    </div>
+                `;
+            } else if (res && res.activeGuest) {
+                topActionsHtml = `
+                    <button onclick="sendGuestHome(residents.find(r=>r.id===${resId}).activeGuest, true)" class="w-full py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition">
+                        🕘 Ingatkan Jam Malam / Suruh Tamu (${res.activeGuest.name}) Pulang
+                    </button>
+                `;
+            }
+
+            bar.innerHTML = `
+                ${topActionsHtml}
+                <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+                    <button onclick="sendCustomWaMessage(${resId}, 'Halo, lagi ngapain di kamar?')" class="min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] sm:text-[10px] text-slate-200 whitespace-nowrap transition">👋 Lagi apa?</button>
+                    <button onclick="sendCustomWaMessage(${resId}, 'Jangan lupa jaga kebersihan kamar & dapur ya!')" class="min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] sm:text-[10px] text-slate-200 whitespace-nowrap transition">🧹 Kebersihan</button>
+                    <button onclick="sendCustomWaMessage(${resId}, 'Ingat ya jam bertamu cuma sampai jam 21:00.')" class="min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] sm:text-[10px] text-slate-200 whitespace-nowrap transition">🕘 Jam Malam</button>
+                    <button onclick="sendCustomWaMessage(${resId}, 'Kalau ada paket di depan jangan lupa diambil ya.')" class="min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] sm:text-[10px] text-slate-200 whitespace-nowrap transition">📦 Cek Paket</button>
+                </div>
+                <form onsubmit="event.preventDefault(); sendCustomWaMessage(${resId});" class="flex items-center gap-1.5">
+                    <input id="wa-chat-input" type="text" placeholder="Ketik pesan ke ${chat.name.split(' ')[0]}..." autocomplete="off"
+                        class="flex-1 bg-[#2a3942] text-white placeholder-slate-400 text-base sm:text-xs rounded-full px-3.5 py-2 outline-none focus:ring-1 focus:ring-emerald-400">
+                    <button type="submit" class="w-10 h-10 sm:w-8 sm:h-8 rounded-full bg-[#00a884] hover:bg-[#06cf9c] text-slate-950 font-bold flex items-center justify-center shrink-0 transition">➤</button>
+                </form>
+            `;
+        }
+
+        function renderGateAlerts() {
+            const box = document.getElementById('gate-alert-container');
+            box.innerHTML = '';
+            GameState.pendingGateEvents.forEach(evt => {
+                const card = document.createElement('div');
+                card.className = 'glass-panel rounded-2xl p-3 text-white animate-slide-up border-l-4 ' + (evt.type === 'courier' ? 'border-l-orange-500' : 'border-l-emerald-500');
+                if (evt.type === 'courier') {
+                    card.innerHTML = `
+                        <div class="font-bold text-xs">${evt.title}</div>
+                        <p class="text-[11px] text-slate-300 mt-0.5">${evt.desc}</p>
+                        <div class="flex gap-2 mt-2.5">
+                            <button onclick="handleCourierDecision('${evt.id}', true)" class="flex-1 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 font-bold text-xs transition">✅ Taruh Depan</button>
+                            <button onclick="handleCourierDecision('${evt.id}', false)" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold transition">Tolak</button>
+                        </div>
+                    `;
+                } else {
+                    card.innerHTML = `
+                        <div class="font-bold text-xs">${evt.title}</div>
+                        <p class="text-[11px] text-slate-300 mt-0.5">${evt.desc}</p>
+                        <button onclick="openWaChat(${evt.resident.id})" class="w-full mt-2 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-slate-950 font-bold text-xs transition">💬 Buka Chat WA</button>
+                    `;
+                }
+                box.appendChild(card);
+            });
+        }
+
+        function updateRoomMonitorUI() {
+            const list = document.getElementById('room-list');
+            if (!list) return;
+
+            let residentInKos = 0;
+            let totalGuests = guests.length;
+            let html = '';
+
+            residents.forEach(r => {
+                if (!r.isAway) residentInKos++;
+                const hasGuest = !!r.activeGuest;
+                const occCount = (r.isAway ? 0 : 1) + (hasGuest ? 1 : 0);
+                const statusText = r.isAway ? 'Sedang Kerja/Kuliah' : r.activity;
+
+                html += `
+                    <div onclick="focusRoom(${r.roomId})" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 border ${hasGuest ? 'border-amber-400/50' : 'border-white/5'} cursor-pointer transition">
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-slate-100">Kamar ${r.roomId} • ${r.name.split(' ')[0]}</span>
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${occCount > 1 ? 'bg-amber-500/30 text-amber-300' : occCount === 1 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-400'}">
+                                ${occCount > 1 ? '2 Org (+Tamu)' : occCount === 1 ? '1 Org' : 'Kosong'}
+                            </span>
+                        </div>
+                        <div class="text-[11px] text-slate-400 mt-0.5 flex items-center justify-between">
+                            <span>${r.activityIcon} ${statusText}</span>
+                            ${r.schedule.nightOwl ? '<span class="text-[9px] text-sky-300">Begadang</span>' : '<span class="text-[9px] text-indigo-300">Tidur 21:00</span>'}
+                        </div>
+                    </div>
+                `;
+            });
+
+            list.innerHTML = html;
+            document.getElementById('stat-residents').textContent = `${residentInKos}/6`;
+            document.getElementById('stat-guests').textContent = totalGuests;
+            document.getElementById('stat-packages').textContent = GameState.packagesOnTable.length;
+            document.getElementById('stat-score').textContent = GameState.score;
+
+            // Sync mobile mini-stats inside room drawer
+            const sMob = document.getElementById('stat-score-mob');
+            if (sMob) sMob.textContent = GameState.score;
+            const gMob = document.getElementById('stat-guests-mob');
+            if (gMob) gMob.textContent = totalGuests;
+            const pMob = document.getElementById('stat-packages-mob');
+            if (pMob) pMob.textContent = GameState.packagesOnTable.length;
+        }
+
+        function showToast(msg, type = 'info') {
+            const c = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-900/90 border-sky-400/40 text-sky-100',
+                success: 'bg-emerald-950/90 border-emerald-400/50 text-emerald-100',
+                warn: 'bg-rose-950/90 border-rose-400/50 text-rose-100',
+                wa: 'bg-[#075e54]/95 border-[#25D366]/60 text-white'
+            };
+            el.className = `px-4 py-2 rounded-full border backdrop-blur-md shadow-xl text-xs font-semibold animate-slide-up ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            c.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.3s';
+                setTimeout(() => el.remove(), 300);
+            }, 3800);
+        }
+
+        // Project 3D positions to 2D screen for floating NPC labels
+        const projVec = new THREE.Vector3();
+        function updateFloatingLabels() {
+            const all = [...residents, ...guests, ...couriers];
+            const w = window.innerWidth, h = window.innerHeight;
+            all.forEach(n => {
+                if (!GameState.showLabels || n.isAway) {
+                    n.labelEl.style.opacity = '0';
+                    return;
+                }
+                projVec.set(n.mesh.position.x, n.mesh.position.y + 2.15, n.mesh.position.z);
+                projVec.project(camera);
+                if (projVec.z > 1) {
+                    n.labelEl.style.opacity = '0';
+                    return;
+                }
+                const sx = (projVec.x * 0.5 + 0.5) * w;
+                const sy = (-projVec.y * 0.5 + 0.5) * h;
+                n.labelEl.style.left = `${sx}px`;
+                n.labelEl.style.top = `${sy}px`;
+                n.labelEl.style.opacity = '1';
+            });
+        }
+
+        // =====================================================================
+        // 13. CAMERA CONTROLS (RESPONSIVE AUTO-FRAMING + FULL TOUCH GESTURES)
+        // =====================================================================
+        function getResponsiveCameraPreset() {
+            const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+            if (aspect < 0.72) {
+                // Mobile Portrait: zoom out so all 6 rooms, courtyard & gate fit cleanly
+                return { radius: 56, fov: 48, phi: Math.PI * 0.25, target: new THREE.Vector3(-0.2, 0.5, 2.2) };
+            } else if (aspect < 1.15) {
+                // Tablet / Square / Mobile Landscape
+                return { radius: 42, fov: 45, phi: Math.PI * 0.27, target: new THREE.Vector3(-0.4, 0.5, 1.8) };
+            } else {
+                // Desktop Widescreen
+                return { radius: 34, fov: 42, phi: Math.PI * 0.28, target: new THREE.Vector3(-0.5, 0.5, 1.5) };
+            }
+        }
+
+        function applyResponsiveCameraFraming(resetAngles = false) {
+            const preset = getResponsiveCameraPreset();
+            camera.fov = preset.fov;
+            camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+            camera.updateProjectionMatrix();
+            if (resetAngles) {
+                camState.target.copy(preset.target);
+                camState.theta = Math.PI * 0.24;
+                camState.phi = preset.phi;
+                camState.radius = preset.radius;
+            } else {
+                camState.radius = THREE.MathUtils.clamp(camState.radius, 14, 68);
+            }
+            updateCameraTransform();
+        }
+
+        function zoomCamera(delta) {
+            camState.radius = THREE.MathUtils.clamp(camState.radius + delta, 14, 68);
+            updateCameraTransform();
+        }
+
+        function updateCameraTransform() {
+            const x = camState.target.x + camState.radius * Math.sin(camState.phi) * Math.sin(camState.theta);
+            const y = camState.target.y + camState.radius * Math.cos(camState.phi);
+            const z = camState.target.z + camState.radius * Math.sin(camState.phi) * Math.cos(camState.theta);
+            camera.position.set(x, y, z);
+            camera.lookAt(camState.target);
+        }
+
+        function setupControls() {
+            const dom = renderer.domElement;
+
+            dom.addEventListener('mousedown', e => {
+                if (e.button === 2 || e.shiftKey) camState.isPanning = true;
+                else camState.isDragging = true;
+                camState.lastX = e.clientX;
+                camState.lastY = e.clientY;
+            });
+
+            window.addEventListener('mouseup', () => {
+                camState.isDragging = false;
+                camState.isPanning = false;
+            });
+
+            window.addEventListener('mousemove', e => {
+                if (!camState.isDragging && !camState.isPanning) return;
+                const dx = e.clientX - camState.lastX;
+                const dy = e.clientY - camState.lastY;
+                camState.lastX = e.clientX;
+                camState.lastY = e.clientY;
+
+                if (camState.isDragging) {
+                    camState.theta -= dx * 0.0065;
+                    camState.phi = THREE.MathUtils.clamp(camState.phi - dy * 0.0065, 0.24, Math.PI * 0.44);
+                } else if (camState.isPanning) {
+                    const panSpeed = camState.radius * 0.0014;
+                    const right = new THREE.Vector3(Math.cos(camState.theta), 0, -Math.sin(camState.theta));
+                    const forward = new THREE.Vector3(Math.sin(camState.theta), 0, Math.cos(camState.theta));
+                    camState.target.addScaledVector(right, -dx * panSpeed);
+                    camState.target.addScaledVector(forward, -dy * panSpeed);
+                    camState.target.x = THREE.MathUtils.clamp(camState.target.x, -14, 14);
+                    camState.target.z = THREE.MathUtils.clamp(camState.target.z, -12, 14);
+                }
+                updateCameraTransform();
+            });
+
+            dom.addEventListener('wheel', e => {
+                e.preventDefault();
+                camState.radius = THREE.MathUtils.clamp(camState.radius + e.deltaY * 0.02, 14, 68);
+                updateCameraTransform();
+            }, { passive: false });
+
+            dom.addEventListener('contextmenu', e => e.preventDefault());
+
+            // Full Touch support: 1-finger orbit, 2-finger pinch-to-zoom & 2-finger pan
+            let lastTouchDist = 0;
+            let lastMidX = 0, lastMidY = 0;
+
+            dom.addEventListener('touchstart', e => {
+                if (e.touches.length === 1) {
+                    camState.isDragging = true;
+                    camState.lastX = e.touches[0].clientX;
+                    camState.lastY = e.touches[0].clientY;
+                } else if (e.touches.length === 2) {
+                    camState.isDragging = false;
+                    lastTouchDist = Math.hypot(
+                        e.touches[0].clientX - e.touches[1].clientX,
+                        e.touches[0].clientY - e.touches[1].clientY
+                    );
+                    lastMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+                    lastMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+                }
+            }, { passive: true });
+
+            dom.addEventListener('touchmove', e => {
+                if (e.touches.length === 1 && camState.isDragging) {
+                    const dx = e.touches[0].clientX - camState.lastX;
+                    const dy = e.touches[0].clientY - camState.lastY;
+                    camState.lastX = e.touches[0].clientX;
+                    camState.lastY = e.touches[0].clientY;
+                    camState.theta -= dx * 0.007;
+                    camState.phi = THREE.MathUtils.clamp(camState.phi - dy * 0.007, 0.24, Math.PI * 0.44);
+                    updateCameraTransform();
+                } else if (e.touches.length === 2) {
+                    const dist = Math.hypot(
+                        e.touches[0].clientX - e.touches[1].clientX,
+                        e.touches[0].clientY - e.touches[1].clientY
+                    );
+                    const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+                    const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+
+                    // Pinch to zoom
+                    camState.radius = THREE.MathUtils.clamp(camState.radius - (dist - lastTouchDist) * 0.08, 14, 68);
+                    lastTouchDist = dist;
+
+                    // Two-finger pan
+                    const dx = midX - lastMidX;
+                    const dy = midY - lastMidY;
+                    lastMidX = midX;
+                    lastMidY = midY;
+                    const panSpeed = camState.radius * 0.0016;
+                    const right = new THREE.Vector3(Math.cos(camState.theta), 0, -Math.sin(camState.theta));
+                    const forward = new THREE.Vector3(Math.sin(camState.theta), 0, Math.cos(camState.theta));
+                    camState.target.addScaledVector(right, -dx * panSpeed);
+                    camState.target.addScaledVector(forward, -dy * panSpeed);
+                    camState.target.x = THREE.MathUtils.clamp(camState.target.x, -14, 14);
+                    camState.target.z = THREE.MathUtils.clamp(camState.target.z, -12, 14);
+
+                    updateCameraTransform();
+                }
+            }, { passive: true });
+
+            dom.addEventListener('touchend', e => {
+                if (e.touches.length === 1) {
+                    camState.isDragging = true;
+                    camState.lastX = e.touches[0].clientX;
+                    camState.lastY = e.touches[0].clientY;
+                } else if (e.touches.length === 0) {
+                    camState.isDragging = false;
+                }
+            });
+        }
+
+        function setSpeed(spd) {
+            GameState.speed = spd;
+            document.querySelectorAll('.spd-btn').forEach(b => {
+                b.className = 'spd-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-white/10 text-slate-200 hover:bg-white/20 transition';
+            });
+            const active = document.getElementById('spd-' + spd);
+            if (active) active.className = 'spd-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-emerald-500 text-slate-950 transition';
+        }
+
+        function skipToNight() {
+            GameState.minutes = 20 * 60 + 55;
+            GameState.curfewWarned = false;
+            updateDayNightCycle();
+            showToast('🌙 Waktu dilompat ke 20:55! Sebentar lagi jam malam 21:00.', 'info');
+        }
+
+        function toggleRoomDrawer() {
+            const d = document.getElementById('room-drawer');
+            const isOpening = d.classList.contains('hidden');
+            d.classList.toggle('hidden');
+            if (isOpening && window.innerWidth < 1024 && GameState.waOpen) {
+                toggleWA();
+            }
+        }
+
+        function toggleLabels() {
+            GameState.showLabels = !GameState.showLabels;
+            const btn = document.getElementById('btn-labels');
+            if (btn) btn.style.opacity = GameState.showLabels ? '1' : '0.45';
+            const btnMob = document.getElementById('btn-labels-mob');
+            if (btnMob) btnMob.style.opacity = GameState.showLabels ? '1' : '0.45';
+        }
+
+        function resetCamera() {
+            applyResponsiveCameraFraming(true);
+        }
+
+        function focusRoom(roomId) {
+            const cfg = ROOM_CONFIGS.find(r => r.id === roomId);
+            if (!cfg) return;
+            camState.target.set(cfg.x, 0.5, cfg.z);
+            camState.radius = window.innerWidth < 640 ? 24 : 18;
+            updateCameraTransform();
+            // Auto-close room drawer on mobile so user immediately sees the focused room
+            if (window.innerWidth < 640) {
+                document.getElementById('room-drawer').classList.add('hidden');
+            }
+        }
+
+        function onWindowResize() {
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            applyResponsiveCameraFraming(false);
+        }
+
+        // =====================================================================
+        // 14. MAIN SIMULATION LOOP
+        // =====================================================================
+        let lastFrameTime = 0;
+        let uiRefreshTimer = 0;
+
+        function animate(now = 0) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastFrameTime) / 1000 || 0.016);
+            lastFrameTime = now;
+
+            // Advance game clock: 1 minute every 3 real seconds (at 1x speed)
+            GameState.secondAccumulator += dt * GameState.speed;
+            if (GameState.secondAccumulator >= GameState.secondsPerGameMinute) {
+                const minsToAdd = Math.floor(GameState.secondAccumulator / GameState.secondsPerGameMinute);
+                GameState.secondAccumulator -= minsToAdd * GameState.secondsPerGameMinute;
+                GameState.minutes += minsToAdd;
+                if (GameState.minutes >= 24 * 60) {
+                    GameState.minutes -= 24 * 60;
+                    GameState.day++;
+                    GameState.curfewWarned = false;
+                }
+                updateDayNightCycle();
+            }
+
+            // Check 21:00 Curfew for guests still inside
+            const hour = GameState.minutes / 60;
+            if (hour >= 21 && !GameState.curfewWarned) {
+                GameState.curfewWarned = true;
+                const stayingGuests = guests.filter(g => g.state === 'visiting');
+                if (stayingGuests.length > 0) {
+                    AudioSys.warn();
+                    showToast(`🕘 Sudah jam 21:00! Ada ${stayingGuests.length} tamu di dalam kos, ingatkan lewat WA!`, 'warn');
+                    if (GameState.waOpen) renderWaList();
+                }
+            }
+
+            // Automatic Random Events (Guests & Package Couriers)
+            GameState.nextEventTimer -= dt;
+            if (GameState.nextEventTimer <= 0) {
+                GameState.nextEventTimer = 24 + Math.random() * 18;
+                if (Math.random() < 0.55) spawnGuestEvent(false);
+                else spawnCourierEvent(false);
+            }
+
+            // Update Residents, Guests, Couriers
+            updateResidentAI(dt);
+            residents.forEach(r => r.update(dt));
+            couriers.forEach(c => c.update(dt));
+            guests.forEach(g => {
+                g.update(dt);
+                if (g.state === 'visiting') {
+                    g.stateTimer -= dt;
+                    if (g.stateTimer <= 0) sendGuestHome(g, false);
+                }
+            });
+
+            updateDoors(dt);
+            updateParticles(dt);
+            updateFloatingLabels();
+
+            uiRefreshTimer += dt;
+            if (uiRefreshTimer >= 0.5) {
+                uiRefreshTimer = 0;
+                updateRoomMonitorUI();
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            initScene();
+            updateDayNightCycle();
+            updateRoomMonitorUI();
+            showToast('🏠 Selamat bertugas, Penjaga Kos! Pantau gerbang & chat WA penghuni.', 'success');
+            animate();
+        };
+    </script>
+</body>
+</html>
